@@ -7,20 +7,25 @@
 
 ```text
 Session Controller（官方，事件驱动）
-  ├─ useSessions ──────→ 会话目录：ids / byId(displayTitle, updatedAt, running, blank, origin)
+  ├─ useSessions ──────→ 会话目录：ids / byId(displayTitle, updatedAt, running, blank, origin, retainedBy)
+  │                       + projectionsBySession[父].values.subagentCatalog（子会话 id 列表）
   └─ useSessionStatus ─→ 运行状态：Map<id, { running, pendingInteraction, completionUnread }>
                                    │
                                    ▼
-                     rows = 过滤(blank / subagent) → 保留(running 或 pending 或完成未读) → 按 updatedAt 降序
-                                   │
+                     rows = 过滤(blank / subagent 行) → 保留(running 或运行中子智能体或 pending 或完成未读 或本地提醒)
+                                   │              → 按 updatedAt 降序
                                    ▼
                      .rsf-dock（sidebar.footer.action 里的正常流元素）
                                    │ 点击行
                                    ▼
                      uiWorkspace.openSession(id) → replaceMain(reveal)
+
+localStorage「running-sessions-float:unread」
+  ← 写入：状态快照报告 completionUnread
+  → 读出：刷新后补上那行「已完成」（清除条件见「为什么在本地记完成未读」）
 ```
 
-坞里没有第三份数据。两个 Hook 都是官方维护的可观察快照，插件只读。
+坞里没有第三份数据：运行时事实仍只来自两个官方 Hook。`completionUnread` 是个例外 —— 它是浏览器内存里的一个 `Set`，页面刷新就重建，所以坞把**自己看到过**的完成提醒记在本机，避免刷新后整行消失（见下文）。
 
 ## 为什么不要 Host 半边
 
@@ -60,7 +65,7 @@ export function apply() {}
 | 窄栏圆片 | `36px × 36px` | 与同槽位官方 Cordis 动作的 36px 对齐 |
 | 顺序 | `order: -10` | 官方底部动作都用默认 0；负值让坞排到槽位内容区顶部，官方入口在它下面 |
 
-这些值都在 `client.js` 的 `CSS` 常量里（第 105–279 行），没有读任何布局变量。官方改侧栏内边距 / 底部结构时，这里要跟着看。
+这些值都在 `client.js` 的 `CSS` 常量里（第 191–365 行），没有读任何布局变量。官方改侧栏内边距 / 底部结构时，这里要跟着看。
 
 ## 过滤规则
 
@@ -69,20 +74,60 @@ if (!summary || summary.blank === true || summary.origin === 'subagent') continu
 ```
 
 - **空白会话**：`blank` 是「新建但还没发消息」的占位会话，没有「进行中」的意义；放进来会让每次新建都多一行没内容的条目。
-- **subagent 会话**：`origin === 'subagent'` 的子会话的标题是子代理自己的标签。把它们列出来，一个任务会在坞里裂成多行，反而看不出「主会话在跑」。想看子代理进度，进主会话看。
+- **subagent 会话行**：`origin === 'subagent'` 的子会话的标题是子代理自己的标签。把它们列出来，一个任务会在坞里裂成多行，反而看不出「主会话在跑」。想看子代理进度，进主会话看。子会话的活动并不因此丢掉 —— 父会话那边会多一行「子智能体运行中」（见下一段）。
 
-保留条件是 `running`、`pending` 与「完成未读」的**并集**：
+保留条件是 `running`、`pending`、`completionUnread` 与「本地提醒」的**并集**：
 
 ```js
 const running = status && status.running !== undefined ? status.running === true : summary.running === true;
+const childRunning = runningChildCount(list, id, statuses) > 0;
 const pending = status ? status.pendingInteraction : undefined;
 const done = status ? status.completionUnread === true : false;
-if (!running && !pending && !done) continue;
+const rememberedHere = !done && !inMainView(summary) && rememberedUnread.has(id);
+if (!running && !childRunning && !pending && !done && !rememberedHere) continue;
 ```
 
 `status.running` 是事件驱动的最新值；快照里还没有这个 id 时（刚创建、还没收到状态），退回列表快照的 `summary.running`。两者都不确定时不列 —— 宁可少一行，不要留一行假「运行中」。
 
+### 为什么还要数子智能体
+
+2026-11-20 用户报告：`session-b888c6c6-…`（「梳理进度」）在官方侧栏转圈、写着「1 个子智能体运行中」，坞里却完全没有它。查两半的事实后确认不是刷新丢失，而是**活动根本不在父会话自己的 `running` 字段上**：
+
+- 父会话的 `summary.running` 为 `false`，状态快照里它的 `running` 也是 `false`，`completionUnread` 为 `false`、没有待交互 —— 旧过滤条件一条都不命中；
+- 它的 `projectionsBySession[id].values.subagentCatalog` 里有一个子会话 `b7b8b072-…`，状态快照里这个子 id 的 `running` 为 `true`；
+- 官方工作区行（`dsh-client-ui-workspace` 的 `sessionNode`）正是用 `runningChildCount(list, parentId, statuses)` 算出 `runningSubagentCount > 0`，才在父行上画转圈点。
+
+坞照抄同一个算法：从 `subagentCatalog` 取子 id，优先读状态快照里子 id 的 `running`，缺字段再退回 `byId[子id].running`。这样父会话在坞里占一行「子智能体运行中」（`tone: 'live'`，头部绿点脉冲），子行仍被 `origin === 'subagent'` 过滤，一个任务不会裂成多行。官方工作区改这个投影的字段名时，坞要跟着改 `runningChildCount`。
+
 `completionUnread` 只认状态快照：列表快照里没有这个事实，缺字段就按「已读过」处理，不猜。官方语义是「在主视图之外观察到一次停止」——`observeRunning` 把 `true → false` 记进 `completionUnread`，而 `reconcileStatus` 每隔一轮把 `retainedBy.mainView > 0` 的会话从这个集合里删掉，回到主视图 / 打开会话同样会清。所以坞里出现的「已完成」行一定是「你没当前看着它跑完」的那些。
+
+## 为什么在本地记「完成未读」
+
+这一节记录 2026-10-30 用户报告的 bug：**坞里有一个「已完成」的未读会话，刷新页面后它消失了**。
+
+根因不在坞的过滤逻辑，而在上游事实的生命周期。`@deepseek-ai/dsh-client-ui-session` 的 `UiSession` 把完成未读存成客户端内存里的一个 `Set`：
+
+```js
+completionUnread = new Set();
+...
+else if ((previous === true || previous === void 0 && beforeBaseline) && !this.isMain(sessionId)) this.completionUnread.add(sessionId);
+```
+
+它只由「本页观察到的 `running: true → false`」置位（以及列表首次拉取尚未落地时的早期状态事件）。页面一刷新，整个 `UiSession` 重建：`reconcileStatus()` 用列表快照里的 `running` 填基线，**不会**把「已经停下的会话」重新标成未读 —— 于是那条改写页内存的事实没了。官方侧栏的「已完成」徽标读的是同一个字段（`status?.completionUnread === true`），所以它同样会丢。这是上游设计，不是坞的 bug；但坞是最该提醒这件事的地方，所以由坞补救。
+
+补救必须**保住提醒、又不越权**：
+
+- **只写 id 数组**：`localStorage['running-sessions-float:unread'] = ["<sessionId>", ...]`。不含标题、消息或任何会话内容；坞仍然从两个官方 Hook 取所有运行时事实。
+- **写入条件**：状态快照报告 `completionUnread === true`。这是本页真观察到的事实，原样记下。
+- **清除条件**（与官方语义对齐，缺一不可）：
+  - 会话成为主视图（`retainedBy.mainView > 0`）—— 也就是你打开它，官方正是在这一刻清 `completionUnread`；
+  - 会话重新运行（`running === true`）—— 官方在 `running` 时也会删掉这个集合里的 id；
+  - 会话从目录里消失（归档 / 删除）—— 但**只在 `list.phase === 'ready'` 后判**，首次拉取落地前每个 id 都「不存在」，提前删会把提醒清空。
+- **不清除的情况**：刷新后状态快照给出 `completionUnread === false`。那只是「本页不知道」，不是「你看过了」；拿它当清除信号等于回到原 bug。
+- **读失败一律降级**：`localStorage` 不可用（隐私模式、配额、`vm` 环境）时，读写都吞掉异常，提醒只在当前页有效，坞的其它行为不变。
+- **不做「已读」发明**：坞不自己维护「已读 / 未读」布尔值、不写回官方、不新增 Host 状态；打开会话仍走 `uiWorkspace.openSession`，清除信号仍是官方的主视图保留。
+
+代价（已写进 README 的已知边界）：提醒按浏览器存、不跟账号同步；在另一个页签里打开过该会话，本页那行不会自动消失；唯一的清除方式仍是「在本页打开一次」或它重新跑起来。
 
 ## 为什么把「完成未读」也收进来
 
@@ -119,7 +164,7 @@ return { text: t('answer'), tone: 'warn' };
 
 为什么不按精确值映射：`kind` 属于各交互域，新增类型不该让坞里那一行消失。包含匹配的代价是未知类型会落到「等待回答」，需要在新增交互类型时回来补一条映射。
 
-待处理优先于运行中：一个会话既在跑又在等你审批时，行尾显示「等待审批」—— 那才是需要你动手的状态。
+待处理优先于运行中，运行中优先于子智能体运行中：一个会话既在跑又在等你审批时显示「等待审批」—— 那才是需要你动手的状态；父会话自己的回合已停、只有子代理在跑时显示「子智能体运行中」。
 
 ## 空态为什么还留一行
 
@@ -131,7 +176,7 @@ return { text: t('answer'), tone: 'warn' };
 ## locale 两层
 
 - `locale/en.json` / `locale/zh.json` 的 `meta` 只服务**插件页**：列表里的标题与描述。
-- 坞里的界面文案在 `client.js` 的 `DICTS`（en / zh 各 8 个 key），通过 `locale.register('local.runningSessions', DICTS)` 注册；组件用 `locale.subscribe` 订阅语言切换，`locale.bind(NS)` 取翻译。
+- 坞里的界面文案在 `client.js` 的 `DICTS`（en / zh 各 9 个 key，含 `subagent`），通过 `locale.register('local.runningSessions', DICTS)` 注册；组件用 `locale.subscribe` 订阅语言切换，`locale.bind(NS)` 取翻译。
 - locale 服务不存在时，`useTranslator` 退回内置 `DICTS.zh`。这就是「locale 服务缺失时界面是中文」的来源，不是漏翻译。
 
 把界面文案放进 `client.js` 而不是 `locale/*.json`，是因为后者由 Host 侧插件清单读取，只承载 meta；运行时字典走 Client locale 服务。加语言要同时改 `DICTS` 并重新装。
@@ -199,22 +244,26 @@ openSession: sessionId => {
 
 - `uiWorkspace` 不存在：点击时现取不到服务，`openSession` 什么都不做；按钮仍可聚焦、可点，只是不导航。已完成的提醒行也因此点不掉，只能等官方下一轮 reconcile。
 - `locale` 不存在或不完整：`register` / `subscribe` / `bind` 都先做 `typeof` 检查；组件始终能渲染。
-- 状态快照里没有某个会话：`running` 用列表快照的 `summary.running` 兜底，`completionUnread` 则一律按 `false`（没有可信来源就不显示「已完成」）；都没有就不列。
+- 状态快照里没有某个会话：`running` 用列表快照的 `summary.running` 兜底，`completionUnread` 则一律按 `false`（没有可信来源就不显示「已完成」），只有本地提醒里记着的 id 仍按「已完成」显示；都没有就不列。
+- 投影缺席或子 id 取不到：`runningChildCount` 返回 0，父会话按普通空闲会话处理。子会话的状态快照优先于目录里的 `running` 标记，避免用过期目录值造出假「子智能体运行中」。
+- `localStorage` 不可用或被拒（隐私模式、配额、`vm` 环境）：读写都包在 `try/catch` 里，`unreadStorage()` 返回 `null` 时直接跳过持久化 —— 提醒只在当前页有效，刷新后回到上游行为（丢），坞的其它行、计数、点击都不受影响。缓存内容损坏（非 JSON / 非数组）时按空处理，不抛、不产生幽灵行。
 - `wide === false`（侧栏折叠成 56px 窄栏）：不渲染列表，只渲染 36px 圆片 + 计数；`aria-label` 写「进行中 · N」，空态写「暂无进行中」。这是唯一按槽位 owner props 分叉的地方，圆片不可点（槽位没给展开侧栏的回调）。
 - `:has()` 不被支持：换行由组件挂载时的 `promoteFooterContainer` 完成，`wide: false` 时不介入（窄栏本来就是一行图标）。
 - 节点没有 `closest`、或锚点被宿主改名：找不到锚点就什么都不改，坞退化成 row 里的一个 flex 项（会挤邻居，但数据与文案不受影响）。
 
 ## 测试策略
 
-`test/smoke.mjs` 不引依赖：用 Node `vm` 执行 `client.js`，用 React 桩把组件渲染成普通对象树，断言：
+`test/smoke.mjs` 不引依赖：用 Node `vm` 执行 `client.js`，用一个最小的 hook 运行时（支持 `useState` / `useEffect`：每次 `render()` 是一次「页面加载」，effect 在渲染后跑、状态变了一次再重渲染）渲染成普通对象树，断言：
 
 - 过滤：blank / subagent / 空闲不进坞；
 - 排序：按 `updatedAt` 降序；
-- 文案：等待审批 / 计划待审 / 等待回答 / 运行中 / 已完成；
+- 文案：等待审批 / 计划待审 / 等待回答 / 运行中 / 子智能体运行中 / 已完成；
+- 父子会话（2026-11-20 的回归）：父会话有 running 的子会话时显示 live 的「子智能体运行中」行、点它打开父会话；子会话状态说已停 / 投影缺席 / blank 父会话时不列；子会话状态覆盖目录里过期的 `running` 标记。变异验证：把保留条件里的 `childRunning` 去掉 → 11 项 FAIL（含 3 条专门的父子断言），已实测；
 - 完成未读：只带 `completionUnread` 的会话进坞、排在其 `updatedAt` 位置、点它也能转发 id、行尾灰字配色只用主题 token；
 - 头部状态点：有 running / pending 时是 `rsf-pulse`，只剩「已完成」时是 `rsf-pulse rsf-settled`（含窄栏圆片）；
 - 计数徽标、空态类名与文案、空态无计数；
 - 点击把 id 转发给 `openSession`；
+- **本地提醒缓存**（2026-10-30 刷新丢未读的回归）：看到 `completionUnread` 即写入 `running-sessions-float:unread`；预置缓存后「刷新」仍渲染那行「已完成」（含窄栏圆片、与活跃行一起按 `updatedAt` 排）；点它仍转发 id；会话进主视图 / 重新运行 / 从 ready 目录里消失时清除；目录仍是 `pending` 时不误删；缓存损坏时退化为空态。变异验证：把「读缓存」断掉 → 5 项 FAIL，把「清除条件」断掉 → 2 项 FAIL（均已实测）；
 - **注入面本身可用**（这条是补漏）：直接调用 `spec.inject().openSession`，验证它经 `uiWorkspace` 真能跳转、`apply` 时没有缓存服务、晚到的 `uiWorkspace` 补挂后仍然有效、服务缺失时不抛异常。此前所有点击断言都是把 `openSession` 作为 prop 直接传给组件，绕过了插件自己的包装函数，于是「`apply` 时缓存到 `undefined`」这个 bug 能带着 38 项全绿溜过去；探针改成走注入面后再把旧实现改回去，会看到 2 项 FAIL（已实测）；
 - 没有 locale 服务时回落中文；
 - 没有 `openSession` 时点击不抛异常；
@@ -227,4 +276,4 @@ openSession: sessionId => {
 `sidebar.footer.action`、`order < 0`（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、
 zh / en 键集合相同、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。
 
-34 + 8 = 42 项。样式、布局、遮挡、悬停提示、主题色这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。
+51 + 8 = 59 项。样式、布局、遮挡、悬停提示、主题色这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。

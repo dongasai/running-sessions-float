@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-25T12:30:00+0800",
+  "generatedAt": "2026-11-20T17:00:00+0800",
   "generator": "init-architect",
   "root": {
     "name": "running-sessions-float",
@@ -36,8 +36,8 @@
       "entry": ["index.js", "client.js"],
       "interfaces": [
         "slot sidebar.footer.action: id=running-sessions-float, order=-10, scope=root, no patterns, owner props { wide }; 挂载时 promoteFooterContainer 给该行加 flex-wrap:wrap（含 :has() 兜底；不能改成 column，100% 基准会按高度算），否则会挤掉官方入口",
-        "locale namespace local.runningSessions (en/zh, 8 keys each)",
-        "retention: running || pendingInteraction || completionUnread (done-unread rows show 已完成 in a dim tone; header dot settles to rsf-settled when only those remain)",
+        "locale namespace local.runningSessions (en/zh, 9 keys each, incl. subagent)",
+        "retention: running || running subagent (from projectionsBySession[parent].values.subagentCatalog + status snapshot, mirrored from official runningChildCount) || pendingInteraction || completionUnread || local reminder; priority pending > running > subagent > done; header dot settles to rsf-settled when only done rows remain",
         "inject face { locale, openSession }; owner props { wide } → wide=false 渲染 36px 计数圆片; openSession 每次点击现取 ctx.get('uiWorkspace')（try/catch），不许在 apply 时缓存 —— 该服务由启动更晚的 dsh-client-ui-workspace 提供",
         "data in: useSessions / useSessionStatus slot props",
         "side effect out: uiWorkspace.openSession(id)"
@@ -50,7 +50,7 @@
       ],
       "tests": ["test/smoke.mjs"],
       "importantPaths": [
-        "client.js (477 lines: DICTS/promoteFooterContainer/CSS/useTranslator/pendingLabel/RunningSessionsDock/apply)",
+        "client.js (644 lines: DICTS/reminder cache/runningChildCount/promoteFooterContainer/CSS/useTranslator/pendingLabel/RunningSessionsDock/apply)",
         "index.js (8 lines: empty apply)",
         "package.json",
         "cordis.patch.yml"
@@ -72,13 +72,13 @@
     {
       "name": "test",
       "path": "test/",
-      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 34 项行为 + 8 项契约（含走 inject face 的 openSession 导航断言）",
+      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 51 项行为 + 8 项契约（含走 inject face 的 openSession 导航断言、父子会话子智能体检测）",
       "language": "JavaScript (ESM, node:test-free, zero dependency)",
       "entry": ["test/smoke.mjs"],
-      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 42 checks)"],
+      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 59 checks)"],
       "config": [],
       "tests": ["test/smoke.mjs"],
-      "importantPaths": ["test/smoke.mjs (324 lines)"],
+      "importantPaths": ["test/smoke.mjs (501 lines)"],
       "doc": "AGENTS.md#验证规范 (no dedicated module doc by design)",
       "scannedFiles": ["test/smoke.mjs"],
       "pathOnlyFiles": [],

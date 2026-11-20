@@ -28,6 +28,9 @@ window.__ModuleLoader__.load({
       en: {
         title: 'In progress',
         running: 'Running',
+        // The session's own turn is done, but one of its subagents is still
+        // working — the official sidebar shows a spinner for exactly this case.
+        subagent: 'Subagent running',
         approval: 'Awaiting approval',
         plan: 'Plan review',
         answer: 'Awaiting answer',
@@ -40,6 +43,8 @@ window.__ModuleLoader__.load({
       zh: {
         title: '进行中',
         running: '运行中',
+        // 父会话自己的回合已结束、但子智能体还在跑：官方会话行这时也转圈。
+        subagent: '子智能体运行中',
         approval: '等待审批',
         plan: '计划待审',
         answer: '等待回答',
@@ -52,6 +57,21 @@ window.__ModuleLoader__.load({
 
     /** Copy used before the locale service resolves the active language. */
     const FALLBACK = 'zh';
+
+    /**
+     * Where the dock remembers 「这个会话在我没看的时候跑完了」.
+     *
+     * The framework fact (`completionUnread`) only lives in this page's memory:
+     * `UiSession` owns a `Set` that is rebuilt on every load, so a completion
+     * observed before a refresh is gone afterwards — the official sidebar loses
+     * the same badge. The dock keeps its own reminder so the row survives the
+     * refresh: ids are written when the status snapshot reports
+     * `completionUnread`, and dropped once the session becomes the main view
+     * (opened), starts running again, or leaves the catalog. This is a reminder
+     * cache, not session state: it never claims a run is live and never
+     * overrides the hooks.
+     */
+    const UNREAD_STORAGE_KEY = 'running-sessions-float:unread';
 
     /** The footer element this dock made wrappable, so it can be undone. */
     let promotedContainer = null;
@@ -101,6 +121,111 @@ window.__ModuleLoader__.load({
 
     /** Stable ref callback: promotes on mount, restores on unmount. */
     const seatRef = node => promoteFooterContainer(node);
+
+    /**
+     * The client's localStorage, or null when it is unavailable (vm smoke test,
+     * privacy mode, or a client that throws on the getter itself).
+     * @returns the storage, or null.
+     */
+    function unreadStorage() {
+      try {
+        return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+      } catch {
+        return null;
+      }
+    }
+
+    /**
+     * Read the remembered ids. Corrupt or unreadable storage degrades to none —
+     * a bad reminder cache must never cost the dock its real rows.
+     * @returns remembered session ids, in write order.
+     */
+    function readRememberedUnread() {
+      const storage = unreadStorage();
+      if (storage === null) return [];
+      try {
+        const raw = storage.getItem(UNREAD_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(id => typeof id === 'string' && id !== '');
+      } catch {
+        return [];
+      }
+    }
+
+    /**
+     * Persist the remembered ids. A failure (quota, privacy mode) only costs
+     * the reminder across reloads; the in-memory row still shows this page.
+     * @param ids - ids to keep, in display order.
+     */
+    function writeRememberedUnread(ids) {
+      const storage = unreadStorage();
+      if (storage === null) return;
+      try {
+        if (ids.length === 0) storage.removeItem(UNREAD_STORAGE_KEY);
+        else storage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(ids));
+      } catch {
+        // Ignore: the dock keeps working from React state alone.
+      }
+    }
+
+    /**
+     * Whether the session currently sits in the main view. Opening a session is
+     * exactly what clears the framework's `completionUnread`, so the dock's
+     * reminder follows the same rule instead of inventing a "read" flag.
+     * @param summary - one entry of the sessions catalog.
+     * @returns true when the main view retains the session.
+     */
+    function inMainView(summary) {
+      return Boolean(summary && summary.retainedBy && (summary.retainedBy.mainView || 0) > 0);
+    }
+
+    /**
+     * Whether a remembered set and a rendered id array hold the same ids.
+     * @param set - current reminder set.
+     * @param ids - ids that should be remembered.
+     * @returns true when nothing changed, so the effect can skip a write.
+     */
+    function sameIds(set, ids) {
+      if (set.size !== ids.length) return false;
+      for (const id of ids) if (!set.has(id)) return false;
+      return true;
+    }
+
+    /**
+     * How many subagents of a session are still running.
+     *
+     * The official sidebar keeps a spinner on a parent row while a child is
+     * busy (`runningSubagentCount`, computed from the `subagentCatalog`
+     * projection plus the same status snapshot the dock reads). The dock used
+     * to look only at the parent's own `running` flag, while filtering child
+     * rows out as `origin === 'subagent'` — so a session whose only activity
+     * was a running subagent disappeared from the dock entirely. Mirror the
+     * official count here: the parent gets one live row, children stay hidden.
+     *
+     * @param list - the `useSessions` snapshot.
+     * @param parentId - session whose children should be counted.
+     * @param statuses - the `useSessionStatus` snapshot.
+     * @returns number of running children (0 when the projection is absent).
+     */
+    function runningChildCount(list, parentId, statuses) {
+      const catalog = list && list.projectionsBySession
+        ? list.projectionsBySession[parentId]?.values?.subagentCatalog
+        : undefined;
+      if (!Array.isArray(catalog)) return 0;
+      let count = 0;
+      for (const child of catalog) {
+        const id = child && (child.id || child.sessionId);
+        if (!id) continue;
+        const status = statuses && typeof statuses.get === 'function' ? statuses.get(id) : undefined;
+        const running = status && status.running !== undefined
+          ? status.running === true
+          : Boolean(list.byId && list.byId[id] && list.byId[id].running === true);
+        if (running) count += 1;
+      }
+      return count;
+    }
 
     const CSS = `
 /* The sidebar foot lays its action row out as one non-wrapping flex row, so a
@@ -325,6 +450,40 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
       const t = useTranslator(locale);
       const list = useSessions(state => state);
       const statuses = useSessionStatus(state => state);
+      // Reminders observed by an earlier page load. Seeded synchronously so the
+      // first paint after a refresh already has the row, instead of flashing it
+      // in one commit later.
+      const [remembered, setRemembered] = useState(readRememberedUnread);
+      const rememberedUnread = useMemo(() => new Set(remembered), [remembered]);
+
+      // Keep the reminder cache in step with the two hooks: a completion seen
+      // live is recorded; opening the session (main view), a new run, or the
+      // session leaving the catalog drops it. `completionUnread === false` is
+      // NOT a drop signal — right after a refresh that is just "unknown here".
+      useEffect(() => {
+        if (!list || !Array.isArray(list.ids)) return;
+        const next = new Set(remembered);
+        for (const id of list.ids) {
+          const summary = list.byId ? list.byId[id] : undefined;
+          if (!summary) continue;
+          const status = statuses && typeof statuses.get === 'function' ? statuses.get(id) : undefined;
+          const running = status && status.running !== undefined
+            ? status.running === true
+            : summary.running === true;
+          if (inMainView(summary) || running) next.delete(id);
+          else if (status && status.completionUnread === true) next.add(id);
+        }
+        // Only prune once the first catalog pull has landed: before that every
+        // id looks absent, and pruning would drop the reminder on every load.
+        if (list.phase === 'ready') {
+          for (const id of [...next]) if (!list.byId || !list.byId[id]) next.delete(id);
+        }
+        if (sameIds(next, remembered)) return;
+        const ids = [...next];
+        writeRememberedUnread(ids);
+        setRemembered(ids);
+      }, [list, statuses, remembered]);
+
       const rows = useMemo(() => {
         if (!list || !Array.isArray(list.ids)) return [];
         const visible = [];
@@ -335,18 +494,26 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
           const running = status && status.running !== undefined
             ? status.running === true
             : summary.running === true;
+          // Activity can also live in a child session while this one's own turn
+          // is over: the official sidebar spins the parent row for that case.
+          const childRunning = runningChildCount(list, id, statuses) > 0;
           const pending = status ? status.pendingInteraction : undefined;
           // A stop outside the main view leaves `completionUnread` set until the
           // session is opened; without this row a finished run just vanishes from
           // the dock. The official sidebar shows the same fact as「已完成」.
           const done = status ? status.completionUnread === true : false;
-          if (!running && !pending && !done) continue;
+          // The same fact, read from the dock's own reminder cache, so a page
+          // reload cannot erase it. Never for a session that is open right now:
+          // looking at it is what marks it read.
+          const rememberedHere = !done && !inMainView(summary) && rememberedUnread.has(id);
+          if (!running && !childRunning && !pending && !done && !rememberedHere) continue;
           // `live` mirrors the branch that actually won, so a "still working
           // for you" row and the header pulse can never disagree.
           let state;
           let live = true;
           if (pending) state = pendingLabel(pending.kind, t);
           else if (running) state = { text: t('running'), tone: 'live' };
+          else if (childRunning) state = { text: t('subagent'), tone: 'live' };
           else {
             state = { text: t('done'), tone: 'done' };
             live = false;
@@ -361,7 +528,7 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
         }
         visible.sort((left, right) => right.updatedAt - left.updatedAt);
         return visible;
-      }, [list, statuses, t]);
+      }, [list, statuses, t, rememberedUnread]);
 
       const empty = rows.length === 0;
       // The header dot reports activity, not occupancy: as long as one row is

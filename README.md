@@ -1,10 +1,10 @@
 # @dongasai/running-sessions-float
 
-在 DSH Web GUI 左侧栏底部的动作区里放一块「进行中」坞：把**正在跑**、**卡在等你处理**和**刚跑完还没看过**的会话收成一张小列表，点一行就把主视图切过去；没有这类会话时收成一行细字，只留「暂无进行中」。坞是布局里的真实一块，排在这排动作的最上面，**不浮在会话列表上**。
+在 DSH Web GUI 左侧栏底部的动作区里放一块「进行中」坞：把**正在跑**、**子智能体还在跑**、**卡在等你处理**和**刚跑完还没看过**的会话收成一张小列表，点一行就把主视图切过去；没有这类会话时收成一行细字，只留「暂无进行中」。坞是布局里的真实一块，排在这排动作的最上面，**不浮在会话列表上**。
 
 官方侧栏本来就会在会话行上标运行状态点（`StateDot`）和待处理状态，但那些行分散在各个工作区分组里 —— 组一折叠就看不见，要判断「现在有几个会话在等我」得逐个展开找。
 
-这个坞不新增数据源，只做聚合：复用同一套标准 Hook（`useSessions` / `useSessionStatus`），筛出 running、pending 或 `completionUnread` 的会话，按最近更新时间排，固定在侧栏底部动作区。它不轮询、不落盘、没有 Host 状态，也不改任何会话。
+这个坞不新增数据源，只做聚合：复用同一套标准 Hook（`useSessions` / `useSessionStatus`），筛出 running、running 的子智能体、pending 或 `completionUnread` 的会话，按最近更新时间排，固定在侧栏底部动作区。它不轮询、没有 Host 状态，也不改任何会话；唯一的落盘是 localStorage 里一份「已完成未读」提醒缓存 —— 官方的 `completionUnread` 只是本页内存，刷新即丢，缓存让这条提醒活过刷新（见「它怎么判断」）。
 
 ![侧栏底部实拍：坞头「进行中 1」，下面是「查看提交规则 / 运行中」一行；坞的下方依次是搜索、用量统计、会话与工作区、设置](image/1.png)
 
@@ -21,8 +21,10 @@
 | 能力 | 说明 |
 |---|---|
 | 进行中聚合 | `running === true` 的会话进坞，行尾「运行中」 |
+| 子智能体聚合 | 父会话自己的回合已结束、但 `subagentCatalog` 里还有子智能体在跑时，父会话进坞，行尾「子智能体运行中」；子会话本身仍被过滤，一个任务只占一行 |
 | 待处理聚合 | 有 `pendingInteraction` 的会话进坞，按类型显示「等待审批 / 计划待审 / 等待回答」；待处理优先于运行中 |
 | 完成未读聚合 | `completionUnread === true`（主视图之外停了运行、结果还没看过）的会话进坞，行尾灰字「已完成」；打开该会话后官方清掉这个标记，行随之消失 |
+| 刷新不丢提醒 | 官方的 `completionUnread` 是浏览器内存状态，刷新页面就没了；坞把看到的「已完成未读」记进 localStorage，刷新后这行仍在，直到你打开该会话、它重新跑起来或从会话目录里消失 |
 | 一键切换 | 点行调用 `uiWorkspace.openSession`，主视图切到该会话 |
 | 计数徽标 | 坞头右侧显示当前行数 |
 | 头部状态点 | 只要还有会话在跑或在等你处理，绿点就脉冲；只剩「已完成」提醒时切成静止的 6px 成功色圆点，不再假装有任务在跑 |
@@ -63,14 +65,14 @@ dsh plugin --profile web add github:dongasai/running-sessions-float
 # 或
 dsh plugin --profile web add git+https://github.com/dongasai/running-sessions-float.git
 # 钉版本（URL 后加 #<tag>，锁到某个发布版本来复现问题 / 稳定使用）
-dsh plugin --profile web add github:dongasai/running-sessions-float#0.3
+dsh plugin --profile web add github:dongasai/running-sessions-float#0.4
 ```
 
 `dsh plugin --profile <name> <pnpm args>` 把参数转发给该 profile 目录里的 pnpm。装进来的是**副本**：之后改本仓库代码不影响已装的副本（想边改边用就走方式三）。
 
 - `--profile` **必填**（不写直接报 `required option '--profile <name> not specified'`）。
 - **必须带 `git+` 或 `github:` 前缀**。`git@github.com:owner/repo.git` 这种 scp 写法不会被认成 git spec，pnpm 会把它当路径，装出一条指向不存在目录的 `link:` 死链。
-- **钉版本**：URL 后加 `#`（上面第三条就是钉 `0.3`），tag / 分支 / commit 都行。本仓库当前 tag 是 `0.3`，对应 `package.json` 的 `0.3.0` —— 不带 `#` 则跟 `main` 走，每次装到的都可能是新代码。`0.2` 及更早的 tag 是「包在子目录」的旧布局（`0.1` 还是旧包名 `@local/running-sessions-float`），钉它们装不出当前这套，只能走「克隆 + checkout」。
+- **钉版本**：URL 后加 `#`（上面第三条就是钉 `0.4`），tag / 分支 / commit 都行。本仓库当前 tag 是 `0.4`，对应 `package.json` 的 `0.4.0` —— 不带 `#` 则跟 `main` 走，每次装到的都可能是新代码。`0.4` 含刷新后保留未读提醒与「子智能体运行中」识别；`0.3` 可用但不含这两项修复。`0.2` 及更早的 tag 是「包在子目录」的旧布局（`0.1` 还是旧包名 `@local/running-sessions-float`），钉它们装不出当前这套，只能走「克隆 + checkout」。
 - pnpm 默认会拦 `prepare` 等依赖构建脚本；本包**没有任何构建步骤**（`client.js` 是手写的浏览器 bundle，由 Host 直接读盘发出），不会遇到。
 
 **本机实测（0.3，临时 `DSH_HOME`）**：`github:dongasai/running-sessions-float#0.3` 装完依赖名是 `@dongasai/running-sessions-float github:dongasai/running-sessions-float#0.3`（不是旧布局那种 `running-sessions-float#0.1 0.0.0`），副本 `package.json` 版本 `0.3.0`，`dsh.profile.bundles` 自动登记，`--dump-config` 能查到装配行（见下面「装完确认」）。
@@ -86,16 +88,16 @@ dsh plugin --profile web add "link:$(pwd)"
 
 这条命令要写 profile 目录，在宿主 shell 里跑；受限的 Agent 沙箱通常写不了 `~/.dsh`。
 
-**让 Agent 装**（等价路径，不是命令行）：`action: install_bundle`、`target: link:<仓库绝对路径>`（或 `github:dongasai/running-sessions-float#0.3`）。这个动作需要 **danger-full-access** 批准（它会改 profile、装包、可能跑安装脚本）；返回 `application: applied` 才算当场生效，`restart-required` 表示要重启 Harness。
+**让 Agent 装**（等价路径，不是命令行）：`action: install_bundle`、`target: link:<仓库绝对路径>`（或 `github:dongasai/running-sessions-float#0.4`）。这个动作需要 **danger-full-access** 批准（它会改 profile、装包、可能跑安装脚本）；返回 `application: applied` 才算当场生效，`restart-required` 表示要重启 Harness。
 
 #### 钉版本：克隆 + checkout tag
 
-tag `0.3` 真实存在，对应 `package.json` 的 `0.3.0`。想连 git 历史一起钉住时这样装：
+tag `0.4` 真实存在，对应 `package.json` 的 `0.4.0`。想连 git 历史一起钉住时这样装：
 
 ```bash
 git clone https://github.com/dongasai/running-sessions-float.git
 cd running-sessions-float
-git checkout 0.3
+git checkout 0.4
 dsh plugin --profile web add "link:$(pwd)"
 ```
 
@@ -148,8 +150,8 @@ dsh --profile web --dump-config | grep -A2 running-sessions-float
 1. `--profile` 必填 —— 不写直接报 `error: required option '--profile <name>' not specified`。
 2. 只加依赖、没登记 `dsh.profile.bundles` = 装了不挂载 —— 命令行的 `dsh plugin add` 写的是依赖，挂载还取决于 `bundles`；实测清空 `bundles` 后 `--dump-config` 输出为空，所以装完必须用上面的命令验一遍。
 3. git spec 必须带 `github:` / `git+` 前缀 —— `git@github.com:owner/repo.git` 这种 scp 写法会被 pnpm 当成本地路径，装出一条指向不存在目录的 `link:` 死链。
-4. 钉版本的 tag 必须真实存在 —— 本仓库是 `0.3`（对应 `0.3.0`）。`0.2` 及更早的 tag 是「包在子目录」的旧布局、`0.1` 还是旧包名 `@local/running-sessions-float`，钉它们装不出当前这套；那些版本只能「克隆 + checkout + link 子目录」。
-5. **不要在仓库根下再套一层同名子目录** —— 根没有 `package.json` 时 pnpm 会把仓库当空壳（依赖名落成 `running-sessions-float#0.3`、版本 `0.0.0`），`dsh plugin add` 随后报 `cannot resolve profile bundle`。2026-10-25 已按这条把结构改回「根即包」。
+4. 钉版本的 tag 必须真实存在 —— 本仓库是 `0.4`（对应 `0.4.0`）。`0.3` 可用但不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局、`0.1` 还是旧包名 `@local/running-sessions-float`，钉它们装不出当前这套；那些版本只能「克隆 + checkout + link 子目录」。
+5. **不要在仓库根下再套一层同名子目录** —— 根没有 `package.json` 时 pnpm 会把仓库当空壳（依赖名落成 `running-sessions-float#0.4`、版本 `0.0.0`），`dsh plugin add` 随后报 `cannot resolve profile bundle`。2026-10-25 已按这条把结构改回「根即包」。
 
 本仓库 `private: true`、未发布 npm，**没有 registry 装法**；`package.json` 里没有声明任何 DSH peer 依赖，不会触发版本兼容闸。
 
@@ -171,6 +173,7 @@ dsh --profile web --dump-config | grep -A2 running-sessions-float
 - 点那一行：主视图切过去。
 - 让某个会话卡在审批上（例如让它执行一条需要确认的命令）：行尾应变成「等待审批」。
 - 让一个会话在你的**另一个页签 / 主视图之外**跑完：它的行尾应变成灰字「已完成」，而且不会从坞里掉出去。
+- **刷新页面**：那行「已完成」仍在（坞自己记着；官方的 `completionUnread` 这一刷新就没了）。
 - 点那行「已完成」进去看一眼再回来：官方清掉 `completionUnread`，这行应当消失。
 - 把所有会话停下来且都看过：坞应收成一行「暂无进行中」细字。
 
@@ -212,7 +215,7 @@ target: @dongasai/running-sessions-float
 
 逐块说明：
 
-- **坞头**：状态点 + 标题 + 计数。只要还有会话在跑或在等你处理，绿点就脉冲（1.8s 循环）；只剩「已完成」提醒时换成 6px 静止成功色圆点；空态灰点静止。
+- **坞头**：状态点 + 标题 + 计数。只要还有会话在跑、有子智能体在跑或在等你处理，绿点就脉冲（1.8s 循环）；只剩「已完成」提醒时换成 6px 静止成功色圆点；空态灰点静止。
 - **行**：整行是一个按钮。标题单行省略，状态文字不换行、右对齐。
 - **状态色**：运行中用 `--dsw-alias-state-success-primary`；待处理用 `--dsw-alias-state-warn-primary`；已完成用次级文字色 `--dsw-alias-label-tertiary`（它是提醒，不是告警，不抢眼）；其余文字 / 边框 / 背景都走主题 token，明暗主题都跟随。
 - **空态**：不画边框、背景透明，收成 `padding: 2px 6px` 的一行 11px 次级色文字。
@@ -230,15 +233,20 @@ target: @dongasai/running-sessions-float
 |---|---|---|
 | 有 `pendingInteraction` | 是 | 按 kind 归类（见下表），优先于运行中与已完成 |
 | `running === true` 且无待处理 | 是 | 运行中 |
+| 自己的回合已停，但 `subagentCatalog` 里有子智能体在跑 | 是 | 子智能体运行中（绿字） |
 | `completionUnread === true` 且已停下 | 是 | 已完成（灰字） |
+| 坞的本地提醒记着它（见下），且它没在运行、不在主视图 | 是 | 已完成（灰字） |
 | `blank === true`（新建但还没发消息） | 否 | — |
 | `origin === 'subagent'` | 否 | — |
 | 其余空闲会话（含已看过结果的结束会话） | 否 | — |
 
-三个保留条件之间是**并集**，显示优先级是 待处理 > 运行中 > 已完成：一个会话既在跑又有待审批时显示「等待审批」，刚跑完但还没看过时显示「已完成」。
+这些保留条件之间是**并集**，显示优先级是 待处理 > 运行中 > 子智能体运行中 > 已完成：一个会话既在跑又有待审批时显示「等待审批」，父会话只有子智能体在跑时显示「子智能体运行中」，刚跑完但还没看过时显示「已完成」。
 
 - `running` 优先取状态快照；状态里没有这个字段（或没有该会话的状态）时，退回列表快照的 `summary.running`。
+- 「子智能体运行中」和官方侧栏的转圈点同源：从 `useSessions` 快照的 `projectionsBySession[会话id].values.subagentCatalog` 取子会话 id，再用 `useSessionStatus` 里该子会话的 `running`（缺字段时退回 `byId[子id].running`）计数。子会话行仍按 `origin === 'subagent'` 过滤，所以一个任务只在坞里占父会话这一行；子智能体停下后这行按自己的 `completionUnread` 决定是留「已完成」还是消失。
 - `completionUnread` 只从状态快照读，缺字段就当作「已读过」：列表快照里没有对应事实，猜一个会让坞凭空多出一行「已完成」。官方在主视图里停下运行时不会置这个标记，所以坞里出现的每一条「已完成」都是你没在当前视图里看过的。
+- **刷新为什么还留着**：官方把 `completionUnread` 存在浏览器内存里（`UiSession` 的一个 `Set`），页面一刷新就重建、这条事实没了 —— 官方侧栏的「已完成」同样会丢。坞因此在看到 `completionUnread` 时把会话 id 写进 localStorage（键 `running-sessions-float:unread`），刷新后按「已完成」显示。清除条件与官方语义对齐：会话成为主视图（也就是你打开它，`retainedBy.mainView > 0`）、重新开始运行、或从会话目录里消失（会话目录首次拉取完成后才判「消失」，避免加载中误删）。刷新后状态快照里的 `completionUnread === false` **不算**清除信号 —— 那只是「本页不知道」，不是「你看过了」。
+- 这份缓存只服务提醒，不参与运行状态判断：坞永远不会因为它而显示「运行中」，也不会覆盖两个官方 Hook 的任何事实；`localStorage` 不可用（隐私模式、配额满）时退化成「只在当前页有效」，其余行为不变。
 - `kind` 是各域自己定的字符串，插件只做**大小写无关的包含匹配**：
 
 | kind 实际值 | 坞里显示 |
@@ -267,7 +275,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ package.json                        # name / version / exports / files / dsh.bundle + dsh.client
 ├─ cordis.patch.yml                    # insert 一行插件入口
 ├─ index.js                            # Host 半边：export function apply() {}（8 行）
-├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（477 行）
+├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（601 行）
 ├─ locale/en.json                      # 插件页元数据（meta.title / meta.description）
 ├─ locale/zh.json                      # 同上，中文
 ├─ icon.svg                            # 插件图标
@@ -275,7 +283,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ README.md
 ├─ IMPLEMENTATION.md
 ├─ AGENTS.md
-├─ test/smoke.mjs                      ← 无 DOM 冒烟 + 包契约（42 项）
+├─ test/smoke.mjs                      ← 无 DOM 冒烟 + 包契约（59 项）
 └─ .agents/index.json                  ← 架构扫描状态：模块清单 / 覆盖率 / 缺口
 ```
 
@@ -286,11 +294,11 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | `package.json` | 32 | 包声明：`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 web 平台、启动即加载、依赖 session UI 包 |
 | `cordis.patch.yml` | 3 | `insert` 一行 `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | 8 | Host 半边，空 `apply()`；不提供服务、不注册工具、不挂路由 |
-| `client.js` | 477 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
+| `client.js` | 644 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
 | `locale/*.json` | 6 × 2 | 只给插件页的标题 / 描述；界面文案在 `client.js` 的 `DICTS` 里 |
 | `icon.svg` | 11 | 插件图标 |
 | `AGENTS.md` | — | 给 agent 的命令、硬约束与改动连带项 |
-| `test/smoke.mjs` | 324 | 无 DOM 组件冒烟 + 包契约（42 项） |
+| `test/smoke.mjs` | 501 | 无 DOM 组件冒烟 + 包契约（59 项） |
 
 ### 两侧注入
 
@@ -304,7 +312,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | 扩展点 | 类型 | id / 命名空间 | order | priority | patterns | 条件 | 说明 |
 |---|---|---|---:|---|---|---|---|
 | `sidebar.footer.action` | list 槽位 | `running-sessions-float` | -10 | 未设 | 无（该槽没有 patterns） | 无条件 | 唯一 UI 注册；list 槽按 order 升序渲染，负值排在官方动作（默认 0）之前 |
-| locale | 字典命名空间 | `local.runningSessions` | — | — | — | locale 服务存在时 | 注册 en / zh 各 8 个 key（`title` `running` `approval` `plan` `answer` `done` `empty` `openHint`）；不在时用内置中文 |
+| locale | 字典命名空间 | `local.runningSessions` | — | — | — | locale 服务存在时 | 注册 en / zh 各 9 个 key（`title` `running` `subagent` `approval` `plan` `answer` `done` `empty` `openHint`）；不在时用内置中文 |
 | `uiWorkspace` | 可选服务 | — | — | — | — | 每次点击 | 点击时才 `ctx.get('uiWorkspace')` 并调 `openSession`；**不要在 `apply` 时缓存** —— 它由启动更晚的插件提供，缓存到的是 `undefined`；缺失则点击无动作 |
 
 不占 `sidebar` / `sidebar.workspaces.*` / `composer.*` 等其它槽位；`sidebar.footer.action` 是本插件唯一的 UI 注册。
@@ -313,7 +321,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 
 - 没有 Host 路由、没有工具、没有文件读写、没有网络请求；只订阅两个官方 Hook 并读它们的快照。
 - 没有 npm 依赖（`package.json` 无 `dependencies`），不加载外部资源；样式、文案、图标都在包内。
-- 没有持久化：不写 localStorage、不写状态文件，坞的内容全部来自官方快照。
+- 唯一的持久化是浏览器 localStorage 里那份提醒缓存（键 `running-sessions-float:unread`，值为会话 id 数组，不含标题、消息或任何会话内容）；它只用来让「已完成」行活过页面刷新，随打开会话 / 重新运行 / 会话消失而清除。不写状态文件、不写 Host。
 - 安装动作本身要写 profile（`plugin_manager` 路径需要 danger-full-access 批准）；插件运行时不要求额外权限。
 
 边界说明：**这不是权限隔离**。坞只是把当前用户本来就能在侧栏看到的会话状态聚合到一块；能打开这个 Web GUI 的本机用户，本来就能看到同样的信息。插件没有扩大任何能力，也没有新增数据出口。
@@ -321,7 +329,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ## 与 Agent 的关系
 
 - 不注册工具、不注入提示，Agent 侧看不到这个坞，也不会因为装了它改变行为。
-- 坞里显示的就是 Agent 的运行状态（`running` / `pendingInteraction`），只读展示，不参与调度。
+- 坞里显示的就是 Agent 的活动状态（`running` / 运行中的子智能体 / `pendingInteraction`），只读展示，不参与调度。
 - 点行只切换视图，不会向会话发消息、不会批准审批、不会回答提问 —— 那些动作仍在官方浮层里由人完成。
 
 ## 排错
@@ -332,7 +340,10 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | 装完界面没变化 | 只装没启用 / profile 启动时装配 | 插件页点「立即启用」；`application: restart-required` 时重启 Harness |
 | 坞没出现，插件却是启用状态 | 页面还是旧模块代次 / 推送还没到 | 等一两秒；刷新页面；仍无则重启 Harness（无 `client-hmr` 的部署） |
 | 坞一直「暂无进行中」 | 没有 running / pending / 完成未读的会话；或它们都是空白 / subagent 会话（被过滤） | 去另一个会话发一条消息；确认不是刚建的空会话 |
+| 官方侧栏某会话在转圈（「1 个子智能体运行中」），坞里却没有它 | 旧 bundle 只看父会话自己的 `running`，没读 `subagentCatalog` | 刷新页面让新 client 生效；该行应显示「子智能体运行中」 |
 | 会话跑完了坞里却没有「已完成」行 | 那个会话当时是主视图（官方会把 `completionUnread` 清掉），或它已归档 / 被删 | 属预期：主视图里跑完不算「未读」 |
+| 刷新页面后「已完成」行不见了 | 旧 bundle 还没本地提醒缓存（2026-10-30 之前的版本）；`completionUnread` 本来只是本页内存 | 更新到含提醒缓存的版本；确认浏览器没禁 `localStorage`（隐私模式下提醒只在当前页有效） |
+| 「已完成」行怎么都清不掉 | 提醒缓存的清除条件没命中：会话既没进主视图（没打开），也没重新运行，也没从目录消失 | 打开它一次（`retainedBy.mainView > 0` 即清）；或手动清 `localStorage` 的 `running-sessions-float:unread` |
 | 「已完成」行点了也不消失 | 点击只切视图，官方在会话成为主视图后才清标记；状态快照可能滞后一拍 | 等一拍；仍不消失就刷新页面确认是不是旧 bundle |
 | 点行没反应 | 部署里没有 `uiWorkspace`（无工作区 UI），或会话已删 | 属于降级行为；换有工作区的部署 |
 | 所有行都点不动、但坞数据显示正常 | 旧版把 `uiWorkspace` 缓存在 `apply` 里，而它由启动更晚的插件补挂 → 缓存永远是 `undefined` | 已修：改成点击时现取；更新到含该修复的版本 |
@@ -342,7 +353,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | 用量统计 / 会话管理 不见了 | 坞没能给那行加 `flex-wrap: wrap`，不换行时全宽坞把兄弟入口挤出可视区 | 看控制台有没有 `closest` 报错；宿主改过 `data-slot` 锚点时改选择器 |
 | 卸载后仍被装配 | 只跑了 `pnpm remove`，没取消 bundle 选中 | 从插件页卸载，或用 `plugin_manager` 的 `remove_bundle`（先取消选中再删包） |
 | 按 `#0.2` 或更早的 tag 装不出来 | 那些 tag 里包还在子目录，URL 钉版本要求仓库根就是包 | 克隆后 `git checkout <tag>`，再 `link:` 到 `<clone>/running-sessions-float`（见「装法五条坑」第 4 条） |
-| `#0.3` 装不出来，或跑出 `cannot resolve profile bundle` | 仓库根没有 `package.json`（有人又把包塞回子目录了） | 恢复「根即包」结构：`package.json` / `index.js` / `client.js` / patch / `locale` 必须在根（见「装法五条坑」第 5 条） |
+| `#0.4` 装不出来，或跑出 `cannot resolve profile bundle` | 仓库根没有 `package.json`（有人又把包塞回子目录了） | 恢复「根即包」结构：`package.json` / `index.js` / `client.js` / patch / `locale` 必须在根（见「装法五条坑」第 5 条） |
 | 坞里的行数比侧栏会话少 | 空白会话与 subagent 会话被刻意过滤 | 预期行为；去侧栏对应工作区看它们 |
 | 改了 `locale/*.json` 文案没变 | 那两份只放插件页 meta，坞内文案在 `client.js` 的 `DICTS` | 改 `DICTS` 后重新装；插件页 meta 要重新装配才刷新 |
 
@@ -362,15 +373,15 @@ const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
 console.log(pkg.name, pkg.version);
 console.log(pkg.dsh.bundle.patch, pkg.dsh.client.inject);
 '
-# 预期：@dongasai/running-sessions-float 0.3.0
+# 预期：@dongasai/running-sessions-float 0.4.0
 #       ./cordis.patch.yml [ '@deepseek-ai/dsh-client-ui-session' ]
 
-# 3) 组件行为 + 包契约（无 DOM，42 项）
+# 3) 组件行为 + 包契约（无 DOM，59 项）
 node test/smoke.mjs
-# 预期：42 行 PASS + ALL PASS
+# 预期：59 行 PASS + ALL PASS
 ```
 
-`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩渲染组件，覆盖 **34 项行为**：过滤（blank / subagent / 空闲）、排序、五种行状态（运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成）、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩已完成时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩已完成时静止）、CSS 里没有 `position: fixed`（坞不再浮层）、「已完成」配色只用主题 token、挂载时把底部动作行改成可换行（锚点是该行唯一子元素时也要改）、卸载时还原；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。34 + 8 = 42，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
+`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` 的最小 hook 运行时）渲染组件，覆盖 **51 项行为**：过滤（blank / subagent / 空闲）、排序、六种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成）、子智能体父子会话（父会话有 running 子会话时出现为 live 行、点它打开父会话、子会话状态说已停或投影缺席时不列、子会话状态覆盖过期的目录标记、blank 父会话仍被过滤）、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩已完成时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩已完成时静止）、CSS 里没有 `position: fixed`（坞不再浮层）、「已完成」配色只用主题 token、挂载时把底部动作行改成可换行（锚点是该行唯一子元素时也要改）、卸载时还原、本地提醒缓存（看到 `completionUnread` 即写入 localStorage、刷新后仍以「已完成」显示、打开会话 / 重新运行 / 从目录消失时清除、首次拉取未完成时不误删、缓存损坏退化为空态、提醒行参与排序与计数与窄栏圆片）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。51 + 8 = 59，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
 
 ### 只能在浏览器里看的（逐条打勾）
 
@@ -389,12 +400,13 @@ node test/smoke.mjs
 - [ ] 侧栏折叠成 56px 窄栏：坞变成 36px 圆点 + 计数，不摊开列表、不压主内容。
 - [ ] 让一个会话停在审批 / 计划审阅 / 提问上：行尾分别显示「等待审批 / 计划待审 / 等待回答」。
 - [ ] 新建一个空白会话（不发消息）：它不出现在坞里。
-- [ ] 启动一个 subagent：它不出现在坞里。
+- [ ] 启动一个 subagent：它自己不出现在坞里；它所属的父会话出现一行「子智能体运行中」，官方侧栏同一父会话的转圈点也在。点这行能打开父会话；子代理停下后该行随之消失或按未读规则变「已完成」。
 - [ ] 行数很多时：列表在坞内滚动，坞不超过 200px / 28vh。
 - [ ] 坞下面「用量统计」「会话管理」这些原有入口都还在，且各占一行。
 - [ ] 在别的页签 / 主视图之外让一个会话跑完：坞里多出一行灰字「已完成」，头部绿点变成静止的小圆点（不再脉冲）。
-- [ ] 点那行「已完成」进去看，再回来：该行消失，计数 -1。
-- [ ] 任何一行（运行中 / 待处理 / 已完成）点下去都能切到对应会话 —— 三种状态走的是同一个点击路径。
+- [ ] **刷新页面**：那行「已完成」还在（本地提醒缓存），头部仍是静止小圆点；再刷新一次也在。
+- [ ] 点那行「已完成」进去看，再回来：该行消失，计数 -1；再刷新也不会冒出来。
+- [ ] 任何一行（运行中 / 子智能体运行中 / 待处理 / 已完成）点下去都能切到对应会话 —— 各状态走的是同一个点击路径。
 - [ ] 窄栏（56px）时只剩「已完成」会话：圆片里仍是计数，圆点静止、不脉冲。
 
 ## 已知边界
@@ -407,14 +419,15 @@ node test/smoke.mjs
 - **改宿主布局的代价**：宿主给的槽位内容是 `display: contents` 锚点，本身没有「独占一行」的契约。坞挂载时用 `closest('[data-slot="sidebar.footer.action"]')` 找到锚点、给它父元素加 `flex-wrap: wrap`（另有一条等价 `:has()` 规则管首帧），这样每个入口各占一行、官方入口排在坞下面。代价：宿主改这个 `data-slot` 锚点、或换掉这一层容器时，坞会和官方动作挤在同一行，需要回来改选择器。
 - **只做导航**：点行只切换会话，不能停止运行、不能回答提问 / 审批。那些动作在官方浮层里；坞刻意不复制第二套交互。
 - **「已完成」只覆盖主视图之外的结束**：`completionUnread` 由官方置位，而官方在会话是主视图（`retainedBy.mainView > 0`）时会清掉它。代价：你正盯着某个会话看它跑完时，它不会以「已完成」留在坞里 —— 那是「你已经看过」的正常情况，坞不去猜「其实没仔细看」。
-- **「已完成」没有单独清除按钮**：唯一清除方式是打开该会话（官方随即清标记），或等下一轮 reconcile。代价：不想看的提醒也得点进去一次才消失；补一个「全部标记已读」需要 Host 或官方接口，超出本插件的只读边界。
-- **不显示 subagent**：`origin === 'subagent'` 被过滤。代价：子代理在跑什么，得进主会话看；换来的是一个任务不会在坞里裂成多行。
+- **刷新后的提醒是本机的**：提醒缓存写在浏览器 localStorage，按浏览器而不是按 Harness 账号存：换浏览器 / 换设备 / 清站点数据就没了，也不会和官方侧栏同步。主视图判断同样按当前页面算 —— 在另一个页签里打开过该会话，本页的「已完成」行不会自动消失。代价：一份提醒要靠本页打开一次、或它重新跑起来、或它从会话目录消失才会清；这是「官方 `completionUnread` 只在内存里」这一上游事实下，插件能做的最大补救。
+- **「已完成」没有单独清除按钮**：唯一清除方式是打开该会话（官方随即清标记、坞的提醒缓存也清），或等它从会话目录消失。代价：不想看的提醒也得点进去一次才消失；补一个「全部标记已读」需要 Host 或官方接口，超出本插件的只读边界。
+- **不显示 subagent**：`origin === 'subagent'` 的子会话行被过滤，但父会话会在有子智能体在跑时显示「子智能体运行中」（读同一套官方 Hook 的 `subagentCatalog` 投影）。代价：子代理具体在跑什么，得进父会话看；换来的是一个任务不会在坞里裂成多行。
 - **不显示空白会话**：`blank === true` 被过滤。代价：刚新建、还没发消息的会话不出现在坞里（它本来也不算「进行中」）。
 - **排序只看 `updatedAt`**：不跟随侧栏的固定 / 手动排序。代价：长时间不写消息的旧会话可能排在刚启动的会话后面。
 - **待处理文案是归类，不是官方原文**：`kind` 做包含匹配，未知 kind 落到「等待回答」。代价：将来新增的交互类型会显示成「等待回答」，需要回来补映射。
 - **没有设置项**：没有开关、位置、透明度、快捷键。装了就一直在；不想看只能卸载。改这些要改 `client.js` 的 CSS 常量。
-- **界面文案在代码里**：`locale/*.json` 只管插件页标题 / 描述；坞里的 8 个 key 在 `client.js` 的 `DICTS`。代价：加语言要改代码并重新装。
-- **不读归档 / 固定状态**：只按 running / pending / completionUnread 筛。代价：若某会话归档后仍带运行状态，坞不会隐藏它 —— 这时它会和侧栏的归档视图不一致。
+- **界面文案在代码里**：`locale/*.json` 只管插件页标题 / 描述；坞里的 9 个 key 在 `client.js` 的 `DICTS`。代价：加语言要改代码并重新装。
+- **不读归档 / 固定状态**：只按 running / 运行中的子智能体 / pending / completionUnread 筛。代价：若某会话归档后仍带运行状态，坞不会隐藏它 —— 这时它会和侧栏的归档视图不一致。
 
 ## 相关文件
 
@@ -428,4 +441,4 @@ node test/smoke.mjs
 | [package.json](package.json) | 包声明：bundle patch + client 声明 |
 | [cordis.patch.yml](cordis.patch.yml) | 装配行 |
 | [image/1.png](image/1.png) | README 顶部的预览截图：坞在侧栏底部动作区里的一行「运行中」，下面照旧是搜索 / 用量统计 / 会话与工作区 / 设置 |
-| [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（42 项） |
+| [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（59 项） |
