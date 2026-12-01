@@ -29,6 +29,7 @@
 | 2026-11-20 | 发布 `0.4.0`：把 10-30 的刷新未读提醒缓存与 11-20 的子智能体识别一起提交；`package.json` 版本、README 钉版本示例与验证输出三处同步，打附注 tag `0.4`，推送 origin 的 main 与 tag。 |
 | 2026-11-20 | **修复「父会话在跑却检测不到」**：用户报 `session-b888c6c6-…`（「梳理进度」）在官方侧栏转圈显示「1 个子智能体运行中」，坞里却没有它。查浏览器内的实时 Hook 快照确认：父会话自身 `running: false` / `completionUnread: false`，活动全部在 `projectionsBySession[父].values.subagentCatalog` 的子会话上（子 id `b7b8b072-…`，`status.running: true`）；官方工作区行用 `runningChildCount` 给父行画转圈点，而坞只看父的 `running` 且把子行按 `origin === 'subagent'` 过滤，于是整条任务消失。照抄官方算法加 `runningChildCount`，父会话有 running 子会话时显示 live 的「子智能体运行中」（新 key `subagent`，zh/en 各 9 个 key）。`client.js` 601 → 644 行；smoke 53 → 59 项（6 条父子回归断言）。同步 README、IMPLEMENTATION、本文件。随 `0.4.0` 发版（与 10-30 那批未提交的提醒缓存改动同批提交）。 |
 | 2026-12-01 | **增加 pin 固定会话功能**：坞里每行加 pin 按钮，可把会话固定在坞中；被 pin 的空闲会话仍保留，显示 muted「已固定」，但不伪造 running/pending/done，也不让坞头脉冲。pin 只存在浏览器 `localStorage['running-sessions-float:pinned']`（字符串 id 数组），`list.phase === 'ready'` 后清掉目录里已消失或 blank 的 id。新增 DICTS key `pinned` / `pin` / `unpin`（en/zh 各 12 个 key）。`client.js` 644 → 798 行；smoke 59 → 70 项（62 行为 + 8 契约）。同步 README、IMPLEMENTATION、本文件。 |
+| 2026-12-01 | 替换 README 预览截图为 pin 功能上线后的实拍（坞头「进行中 2」，一行「已完成」一行「运行中」，每行右侧可见 pin 按钮，下面是「用量统计」）；同步 README 图注与「相关文件」表。 |
 
 ## 项目是什么
 

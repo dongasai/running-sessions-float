@@ -6,7 +6,7 @@
 
 这个坞不新增数据源，只做聚合：复用同一套标准 Hook（`useSessions` / `useSessionStatus`），筛出 running、running 的子智能体、pending、`completionUnread` 或被用户 pin 的会话，按最近更新时间排，固定在侧栏底部动作区。它不轮询、没有 Host 状态，也不改任何会话；本地只落两份小缓存：`running-sessions-float:unread`（已完成未读提醒，刷新后保留）与 `running-sessions-float:pinned`（用户钉在坞里的会话 id）。
 
-![侧栏底部实拍：坞头「进行中 1」，下面是「查看提交规则 / 运行中」一行；坞的下方依次是搜索、用量统计、会话与工作区、设置](image/1.png)
+![侧栏底部实拍：坞头「进行中 2」，下面是「你好 / 已完成」与「增加pin 固定会话功能 / 运行中」两行，每行右侧有 pin 按钮；坞的下方是「用量统计」](image/1.png)
 
 | 想知道 | 看 |
 |---|---|
@@ -448,5 +448,5 @@ node test/smoke.mjs
 | [index.js](index.js) | Host 半边（空 `apply()`） |
 | [package.json](package.json) | 包声明：bundle patch + client 声明 |
 | [cordis.patch.yml](cordis.patch.yml) | 装配行 |
-| [image/1.png](image/1.png) | README 顶部的预览截图：坞在侧栏底部动作区里的一行「运行中」，下面照旧是搜索 / 用量统计 / 会话与工作区 / 设置 |
+| [image/1.png](image/1.png) | README 顶部的预览截图：坞头「进行中 2」，一行「已完成」一行「运行中」，每行右侧可见 pin 按钮，下面是「用量统计」 |
 | [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（70 项） |
