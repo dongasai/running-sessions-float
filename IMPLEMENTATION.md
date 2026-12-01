@@ -9,16 +9,18 @@
 Session Controller（官方，事件驱动）
   ├─ useSessions ──────→ 会话目录：ids / byId(displayTitle, updatedAt, running, blank, origin, retainedBy)
   │                       + projectionsBySession[父].values.subagentCatalog（子会话 id 列表）
-  └─ useSessionStatus ─→ 运行状态：Map<id, { running, pendingInteraction, completionUnread }>
+  ├─ useSessionStatus ─→ 运行状态：Map<id, { running, pendingInteraction, completionUnread }>
+  └─ useWorkspaces ────→ 工作区成员表：items[].{ title, sessionIds }（只给行标签用，开关关时不读）
                                    │
                                    ▼
                      rows = 过滤(blank / subagent 行) → 保留(running / 子智能体 / pending / 完成未读 / 本地未读提醒 / 本地 pin)
                                    │              → 按 updatedAt 降序
+                                   │              → workspace 前缀（仅开关打开时求值，纯展示）
                                    ▼
                      .rsf-dock（sidebar.footer.action 里的正常流元素）
-                                   │ 点击行 / 点 pin
+                                   │ 点击行 / 点 pin / 点坞头开关
                                    ▼
-                     uiWorkspace.openSession(id) / togglePin(id)
+                     uiWorkspace.openSession(id) / togglePin(id) / toggleShowWorkspace()
 
 localStorage「running-sessions-float:unread」
   ← 写入：状态快照报告 completionUnread
@@ -27,9 +29,13 @@ localStorage「running-sessions-float:unread」
 localStorage「running-sessions-float:pinned」
   ← 写入：用户点 pin/unpin
   → 读出：刷新后保留被 pin 的空闲会话（清理见「为什么 pin 是坞内本地状态」）
+
+localStorage「running-sessions-float:show-workspace」
+  ← 写入：用户点坞头开关（开 = '1'，关 = 删除该键）
+  → 读出：决定行标签是否带工作区前缀（见「为什么显示工作区名字是坞内开关」）
 ```
 
-坞里没有第三份运行时事实源：running/pending/completionUnread 仍只来自两个官方 Hook。两份 localStorage 缓存是例外，但都只是本地提醒/意图：`unread` 补上刷新后丢失的完成未读提醒，`pinned` 记录用户想留在坞里的会话；它们不伪造 running/pending/done，也不写回 Host。
+坞里没有第三份运行时事实源：running/pending/completionUnread 仍只来自两个官方 Hook。三份 localStorage 缓存是例外，但都只是本地提醒 / 意图 / 视图偏好：`unread` 补上刷新后丢失的完成未读提醒，`pinned` 记录用户想留在坞里的会话，`show-workspace` 只记一个「行标签要不要带工作区前缀」的开关值；它们不伪造 running/pending/done，也不写回 Host。
 
 ## 为什么不要 Host 半边
 
@@ -146,6 +152,17 @@ pin 解决的是另一个问题：有些会话既不在跑、也没有未读完�
 
 代价：不跨浏览器/设备同步，不是 DSH 全局 pin，也不影响官方侧栏。它是坞内的便捷固定，不是会话元数据。
 
+## 为什么「显示工作区名字」是坞内开关
+
+坞里的行本来就只显示会话标题。同一批会话里，标题经常撞名（都叫「继续」「梳理进度」），而侧栏其实靠工作区分组来区分它们 —— 坞没有分组，就能靠这个开关补回来。
+
+- **纯展示，不参与判定**：`rows` 的 id / 顺序 / 状态 / 计数 / 坞头脉冲都不受开关影响，它只决定渲染时是否多画一段 `工作区 · ` 前缀。所以它不是过滤开关，关掉不会丢行，打开不会多行。
+- **数据只借官方快照**：归属关系读 `useWorkspaces` 的 `items[].sessionIds`，不自己扫目录、不猜路径。`useWorkspaces` 是 `sidebar.footer.action` 的标准 prop，官方组合里一定有；没有时用一个「空快照」的替身，开关照样能点，只是所有行都没有前缀。
+- **没有归属就不写假名字**：既不在任何工作区、也没有 `cwd` 时，行保持纯标题 —— 不写「未知」「默认」这类编造值，否则用户会以为那是个真实工作区。
+- **默认关闭**：开关是补充信息，不是默认视图。老用户的第一眼不该被前缀改变；偏好存 `localStorage['running-sessions-float:show-workspace']`，只认字面量 `'1'`，损坏值一律当关。
+- **空态也保留开关**：开关在坞头，不在列表里；空态下如果把它藏起来，用户想开还得等下一个会话跑起来。
+- **开启态用 business blue**：`--dsw-alias-brand-primary` 在这套主题里解析成中性墨色（官方代码注释自己写着它是 ink），显不出「开启」。蓝色只有语义 token `--dsw-alias-state-business-primary` 在明暗主题下都稳定，所以开关的 `color` 与 `border-color` 都跟它。
+
 ## 为什么把「完成未读」也收进来
 
 早先版本只用 running / pending 两个条件，会话一跑完就从坞里消失 —— 那正是需求里说的「已经运行结束但未读的没有显示」。补这一行的取舍：
@@ -193,7 +210,8 @@ return { text: t('answer'), tone: 'warn' };
 ## locale 两层
 
 - `locale/en.json` / `locale/zh.json` 的 `meta` 只服务**插件页**：列表里的标题与描述。
-- 坞里的界面文案在 `client.js` 的 `DICTS`（en / zh 各 12 个 key，含 `subagent`、`pinned`、`pin`、`unpin`），通过 `locale.register('local.runningSessions', DICTS)` 注册；组件用 `locale.subscribe` 订阅语言切换，`locale.bind(NS)` 取翻译。
+- 坞里的界面文案在 `client.js` 的 `DICTS`（en / zh 各 16 个 key，含 `subagent`、`pinned`、`pin`、`unpin`、`workspace`、`showWorkspace`、`hideWorkspace`、`defaultWorkspace`），通过 `locale.register('local.runningSessions', DICTS)` 注册；组件用 `locale.subscribe` 订阅语言切换，`locale.bind(NS)` 取翻译。
+- **工作区名分两层**：归属存在时用 `useWorkspaces` 快照里那个工作区的 `title`；不存在时用 `summary.cwd` 的 basename（官方浏览器对未归组会话也是这么显示）。数据库里那个自动生成的 `default-workspace` 标题不是给人看的，所以换成 `workspace.defaultName`（这是 **common 命名空间** 的 key，任何命名空间都会回落过去），locale 取不到时用 `DICTS.defaultWorkspace` 兜底 —— 「默认工作区」不该在中文界面里显示成英文 slug。
 - locale 服务不存在时，`useTranslator` 退回内置 `DICTS.zh`。这就是「locale 服务缺失时界面是中文」的来源，不是漏翻译。
 
 把界面文案放进 `client.js` 而不是 `locale/*.json`，是因为后者由 Host 侧插件清单读取，只承载 meta；运行时字典走 Client locale 服务。加语言要同时改 `DICTS` 并重新装。
@@ -264,6 +282,7 @@ openSession: sessionId => {
 - 状态快照里没有某个会话：`running` 用列表快照的 `summary.running` 兜底，`completionUnread` 则一律按 `false`（没有可信来源就不显示「已完成」），只有本地提醒里记着的 id 仍按「已完成」显示；都没有就不列。
 - 投影缺席或子 id 取不到：`runningChildCount` 返回 0，父会话按普通空闲会话处理。子会话的状态快照优先于目录里的 `running` 标记，避免用过期目录值造出假「子智能体运行中」。
 - `localStorage` 不可用或被拒（隐私模式、配额、`vm` 环境）：读写都包在 `try/catch` 里，`unreadStorage()` 返回 `null` 时直接跳过持久化 —— 提醒只在当前页有效，刷新后回到上游行为（丢），坞的其它行、计数、点击都不受影响。缓存内容损坏（非 JSON / 非数组）时按空处理，不抛、不产生幽灵行。
+- `useWorkspaces` 不可用（组合没发布这个标准 prop，或快照是空的）：用一个恒空的快照替身，所有行都没有工作区前缀，开关本身照常可点、照常持久化 —— 缺数据不该让一个纯展示开关失效。
 - `wide === false`（侧栏折叠成 56px 窄栏）：不渲染列表，只渲染 36px 圆片 + 计数；`aria-label` 写「进行中 · N」，空态写「暂无进行中」。这是唯一按槽位 owner props 分叉的地方，圆片不可点（槽位没给展开侧栏的回调）。
 - `:has()` 不被支持：换行由组件挂载时的 `promoteFooterContainer` 完成，`wide: false` 时不介入（窄栏本来就是一行图标）。
 - 节点没有 `closest`、或锚点被宿主改名：找不到锚点就什么都不改，坞退化成 row 里的一个 flex 项（会挤邻居，但数据与文案不受影响）。
@@ -281,6 +300,7 @@ openSession: sessionId => {
 - 计数徽标、空态类名与文案、空态无计数；
 - 点击把 id 转发给 `openSession`；
 - **本地提醒缓存**（2026-10-30 刷新丢未读回归）：看到 `completionUnread` 即写入 `running-sessions-float:unread`；预置缓存后刷新仍渲染「已完成」；会话进主视图 / 重新运行 / 从 ready 目录里消失时清除；目录仍是 `pending` 时不误删；缓存损坏时退化为空态；
+- **工作区名开关**：默认关；点一下写入 `localStorage['running-sessions-float:show-workspace'] = '1'`；开启后行前缀等于 `useWorkspaces` 里归属工作区的 `title`，不在任何工作区时退回 `cwd` 的 basename，两者都没有就留空；自动生成的 `default-workspace` 显示成本地化的默认名；开关前后 rows 的 id / 顺序 / 状态 / 计数完全一致；空态仍可见；损坏值当关；缺 `useWorkspaces` 时开关照常工作、只是没有前缀；开启态配色是 `--dsw-alias-state-business-primary` 而不是会解析成墨色的 `brand-primary`；
 - **pin**：空闲被 pin 的会话保留为 muted「已固定」且不脉冲坞头；pin 两色（未固定灰、已固定绿、按下不是 brand-primary）只走主题 token；pin 按钮 `aria-pressed`/label 正确；pin 住的活跃会话仍显示真实 live 状态；toggle pin/unpin 持久化；点击行仍打开会话；刷新后保留；`ready` 后清理消失/blank 的 pin；损坏 pin 缓存退化；窄栏计数包含 pinned 空闲会话；
 - **注入面本身可用**：直接调用 `spec.inject().openSession`，验证它经 `uiWorkspace` 真能跳转、`apply` 时没有缓存服务、晚到的 `uiWorkspace` 补挂后仍然有效、服务缺失时不抛异常；
 - locale 回落、无 `openSession` 不抛、en 字典注册、窄栏圆片、CSS 无 `position: fixed`、底部动作行 `flex-wrap: wrap` 挂载/卸载。
@@ -289,4 +309,4 @@ openSession: sessionId => {
 `sidebar.footer.action`、`order < 0`（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、
 zh / en 键集合相同、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。
 
-64 + 8 = 72 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。
+83 + 8 = 91 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮与工作区开关的悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测；开关在真实页面里「看起来是不是蓝的」也属于这一类。

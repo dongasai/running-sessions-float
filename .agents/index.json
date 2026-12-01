@@ -1,16 +1,25 @@
 {
-  "generatedAt": "2026-12-01T15:30:00+0800",
+  "generatedAt": "2026-12-02T03:20:00+0800",
   "generator": "init-architect",
   "root": {
     "name": "running-sessions-float",
     "packageName": "@dongasai/running-sessions-float",
     "versionSource": "package.json",
     "kind": "single-plugin repository (repo root == package == install target; no subdirectory)",
-    "stack": ["JavaScript (ESM)", "Node 18+ (vm for tests)", "DSH client bundle", "CSS (theme tokens)"],
+    "stack": [
+      "JavaScript (ESM)",
+      "Node 18+ (vm for tests)",
+      "DSH client bundle",
+      "CSS (theme tokens)"
+    ],
     "build": "none",
     "dependencies": "none",
     "rootAgents": "AGENTS.md",
-    "docs": ["README.md", "IMPLEMENTATION.md", "AGENTS.md"]
+    "docs": [
+      "README.md",
+      "IMPLEMENTATION.md",
+      "AGENTS.md"
+    ]
   },
   "ignoreRules": {
     "source": ".gitignore",
@@ -31,17 +40,20 @@
     {
       "name": "running-sessions-float",
       "path": ".",
-      "role": "可安装插件包（仓库根即包）：Host 半边为空，浏览器半边在 sidebar.footer.action 注册「进行中」会话坞（正常流，不浮层），支持本地 pin 固定会话",
+      "role": "可安装插件包（仓库根即包）：Host 半边为空，浏览器半边在 sidebar.footer.action 注册「进行中」会话坞（正常流，不浮层），支持本地 pin 固定会话与「显示工作区名字」行前缀开关",
       "language": "JavaScript (ESM) + CSS",
-      "entry": ["index.js", "client.js"],
+      "entry": [
+        "index.js",
+        "client.js"
+      ],
       "interfaces": [
         "slot sidebar.footer.action: id=running-sessions-float, order=-10, scope=root, no patterns, owner props { wide }; 挂载时 promoteFooterContainer 给该行加 flex-wrap:wrap（含 :has() 兜底；不能改成 column）",
-        "locale namespace local.runningSessions (en/zh, 12 keys each, incl. subagent/pinned/pin/unpin)",
+        "locale namespace local.runningSessions (en/zh, 16 keys each, incl. subagent/pinned/pin/unpin/workspace/showWorkspace/hideWorkspace/defaultWorkspace)",
         "retention: running || running subagent (runningChildCount, subagentCatalog + status snapshot) || pendingInteraction || completionUnread || local unread reminder || local pin; priority pending > running > subagent > done > pinned-idle; header dot settles when only non-live rows remain",
         "inject face { locale, openSession }; owner props { wide } → wide=false 渲染 36px 计数圆片; openSession 每次点击现取 ctx.get('uiWorkspace')（try/catch），不许在 apply 时缓存",
-        "data in: useSessions / useSessionStatus slot props",
+        "data in: useSessions / useSessionStatus / useWorkspaces slot props",
         "side effect out: uiWorkspace.openSession(id)",
-        "localStorage: running-sessions-float:unread (completion reminder ids), running-sessions-float:pinned (dock-pinned ids)"
+        "localStorage: running-sessions-float:unread (completion reminder ids), running-sessions-float:pinned (dock-pinned ids), running-sessions-float:show-workspace ('1' = 行标签带工作区前缀；纯展示，不影响过滤/排序/计数)"
       ],
       "config": [
         "package.json (dsh.bundle.patch, dsh.client)",
@@ -49,9 +61,11 @@
         "locale/zh.json",
         "locale/en.json"
       ],
-      "tests": ["test/smoke.mjs"],
+      "tests": [
+        "test/smoke.mjs"
+      ],
       "importantPaths": [
-        "client.js (800 lines: DICTS/reminder cache/pin storage/runningChildCount/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/RunningSessionsDock/apply)",
+        "client.js (1059 lines: DICTS/three local caches/runningChildCount/workspaceNameOf/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/TagIcon/RunningSessionsDock/apply)",
         "index.js (8 lines: empty apply)",
         "package.json",
         "cordis.patch.yml"
@@ -65,24 +79,39 @@
         "locale/zh.json",
         "locale/en.json"
       ],
-      "pathOnlyFiles": ["icon.svg", "image/1.png"],
+      "pathOnlyFiles": [
+        "icon.svg",
+        "image/1.png"
+      ],
       "gaps": [
         "「已完成」只覆盖主视图之外的结束（官方在会话是主视图时清 completionUnread），且只能靠打开会话清除；坞不做「全部已读」",
-        "pin 是坞内本地状态，不跨浏览器/设备同步，也不是 DSH 全局 pin"
+        "pin 是坞内本地状态，不跨浏览器/设备同步，也不是 DSH 全局 pin",
+        "「显示工作区名字」是坞内视图偏好，按浏览器存，不跨设备同步；工作区归属只读 useWorkspaces 快照，不自己扫目录",
+        "开关开启态「看起来是不是蓝的」只能人工在浏览器确认（token 选择有自动断言，渲染结果没有）"
       ]
     },
     {
       "name": "test",
       "path": "test/",
-      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 64 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin）",
+      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 83 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin、工作区开关）",
       "language": "JavaScript (ESM, node:test-free, zero dependency)",
-      "entry": ["test/smoke.mjs"],
-      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 72 checks)"],
+      "entry": [
+        "test/smoke.mjs"
+      ],
+      "interfaces": [
+        "CLI: node test/smoke.mjs (exit 0 = ALL PASS, 91 checks)"
+      ],
       "config": [],
-      "tests": ["test/smoke.mjs"],
-      "importantPaths": ["test/smoke.mjs (601 lines)"],
+      "tests": [
+        "test/smoke.mjs"
+      ],
+      "importantPaths": [
+        "test/smoke.mjs (727 lines)"
+      ],
       "doc": "AGENTS.md#验证规范 (no dedicated module doc by design)",
-      "scannedFiles": ["test/smoke.mjs"],
+      "scannedFiles": [
+        "test/smoke.mjs"
+      ],
       "pathOnlyFiles": [],
       "gaps": [
         "无独立模块文档（有意并入根 AGENTS.md「验证规范」，避免与断言细节重复）"
@@ -120,6 +149,6 @@
     "续扫入口：读本文件 gaps / coverage.notRead，优先补 icon.svg 之外的新增文件",
     "仓库根就是包，不要再加子目录层；新增包时另开仓库而不是在本仓库里套子目录",
     "发版时同步 package.json version、git tag、README「结构」表与版本行（三处一起动）",
-    "改动过滤/排序/文案/状态归类/pin 时，按根 AGENTS.md「改动连带项」同步 smoke、README、IMPLEMENTATION"
+    "改动过滤/排序/文案/状态归类/pin/工作区开关时，按根 AGENTS.md「改动连带项」同步 smoke、README、IMPLEMENTATION"
   ]
 }

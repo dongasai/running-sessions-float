@@ -63,6 +63,8 @@ const localStorageStub = {
 const UNREAD_KEY = 'running-sessions-float:unread';
 /** The dock's pin key — pinned here as part of the storage contract. */
 const PIN_KEY = 'running-sessions-float:pinned';
+/** The 「显示工作区名字」 switch — a view preference, so it must not share a key. */
+const SHOW_WORKSPACE_KEY = 'running-sessions-float:show-workspace';
 
 let factory;
 const sandbox = {
@@ -148,6 +150,7 @@ const summary = (id, patch) => ({
   running: patch.running === true,
   blank: patch.blank === true,
   origin: patch.origin,
+  cwd: patch.cwd,
   retainedBy: {},
 });
 
@@ -164,7 +167,7 @@ const listState = {
     sub: summary('sub', { title: '子代理', updatedAt: 940, running: true, origin: 'subagent' }),
     idle: summary('idle', { title: '空闲', updatedAt: 930, running: false }),
     unknown: summary('unknown', { title: '未知待办', updatedAt: 600 }),
-    parent: summary('parent', { title: '父会话（子代理在跑）', updatedAt: 750 }),
+    parent: summary('parent', { title: '父会话（子代理在跑）', updatedAt: 750, cwd: '/data/ai/dsh/running-sessions-float' }),
   },
   // Same shape as the official workspace's `runningChildCount` input: a parent's
   // own turn is over, but `sub` in its catalog is running in the status snapshot.
@@ -180,6 +183,28 @@ const statusState = new Map([
   ['finished', { running: false, pendingInteraction: undefined, completionUnread: true }],
 ]);
 
+/** No Workspace membership published — the default every render starts from. */
+const emptyWorkspaces = { items: [], phase: 'ready', state: 'idle', archivedSessionIds: [], pinnedSessionIds: [] };
+
+/**
+ * Workspace membership shaped like the real `useWorkspaces` snapshot:
+ * `items[].sessionIds` decides ownership, `items[].title` is the label. `parent`
+ * sits outside any Workspace and only carries a `cwd`, which is the official
+ * ungrouped fallback; `idle` carries the automatic first-use title, which must
+ * read as the localized default name instead of the raw segment.
+ */
+const workspaceState = {
+  items: [
+    { workspaceId: 'w1', path: '/data/ai', title: 'ai 工作区', sessionIds: ['run', 'finished'] },
+    { workspaceId: 'w2', path: '/home/dongasai/daimaduan', title: 'daimaduan', sessionIds: ['approve'] },
+    { workspaceId: 'w3', path: '/home/dongasai/Documents/deepseek-harness/default-workspace', title: 'default-workspace', sessionIds: ['plan'] },
+  ],
+  phase: 'ready',
+  state: 'idle',
+  archivedSessionIds: [],
+  pinnedSessionIds: [],
+};
+
 /**
  * Render one "page load": fresh hook state, effects run after the render pass,
  * and the dock re-renders once if they changed state. `remembered` seeds the
@@ -191,6 +216,8 @@ const render = (component, sessions, statuses, options = {}) => {
   if (options.rememberedRaw !== undefined) storage.set(UNREAD_KEY, options.rememberedRaw);
   if (options.pinned) storage.set(PIN_KEY, JSON.stringify(options.pinned));
   if (options.pinnedRaw !== undefined) storage.set(PIN_KEY, options.pinnedRaw);
+  if (options.showWorkspace) storage.set(SHOW_WORKSPACE_KEY, '1');
+  if (options.showWorkspaceRaw !== undefined) storage.set(SHOW_WORKSPACE_KEY, options.showWorkspaceRaw);
   hookSlots = [];
   hookDirty = false;
   let tree;
@@ -202,6 +229,11 @@ const render = (component, sessions, statuses, options = {}) => {
     tree = component({
       useSessions: (select) => select(sessions),
       useSessionStatus: (select) => select(statuses),
+      // Optional standard prop: the dock must render without it (a composition
+      // that does not publish Workspace membership) and name rows when it is there.
+      ...(options.noWorkspaceHook === true
+        ? {}
+        : { useWorkspaces: (select) => select(options.workspaces ?? emptyWorkspaces) }),
       openSession: options.openSession,
       locale: options.locale,
       wide: options.wide,
@@ -222,6 +254,8 @@ const pinnedIds = () => {
   const raw = storage.get(PIN_KEY);
   return raw === undefined ? [] : JSON.parse(raw);
 };
+/** Whether the 「显示工作区名字」 switch is stored as on. */
+const showWorkspaceStored = () => storage.get(SHOW_WORKSPACE_KEY);
 
 /** Collect every string below one stub element. */
 function textOf(node) {
@@ -257,14 +291,18 @@ function inspect(tree) {
     return cls.includes('rsf-row') && !cls.includes('rsf-pin');
   });
   const pinButtons = buttons.filter((button) => String(button.props?.className || '').includes('rsf-pin'));
+  const showButtons = buttons.filter((button) => String(button.props?.className || '').includes('rsf-wstoggle'));
   const rows = rowButtons.map((button) => {
     const children = button.props.children;
     const title = children.find((child) => child?.props?.className === 'rsf-row-title');
+    const workspace = children.find((child) => child?.props?.className === 'rsf-row-ws');
     const state = children.find((child) => String(child?.props?.className || '').startsWith('rsf-row-state'));
     return {
       title: [].concat(title?.props?.children ?? []).join(''),
+      workspace: workspace === undefined ? '' : [].concat(workspace?.props?.children ?? []).join(''),
       state: [].concat(state?.props?.children ?? []).join(''),
       stateClass: state?.props?.className,
+      rowTitle: button.props.title || '',
       onClick: button.props.onClick,
     };
   });
@@ -274,7 +312,14 @@ function inspect(tree) {
     title: button.props.title || '',
     onClick: button.props.onClick,
   }));
-  return { texts, sections, rows, pins, rails, styles, pulses };
+  const showToggles = showButtons.map((button) => ({
+    on: String(button.props?.className || '').includes('rsf-on'),
+    pressed: button.props['aria-pressed'] === 'true',
+    label: button.props['aria-label'] || '',
+    title: button.props.title || '',
+    onClick: button.props.onClick,
+  }));
+  return { texts, sections, rows, pins, showToggles, rails, styles, pulses };
 }
 
 const view = inspect(render(component, listState, statusState, { openSession: (id) => openedIds.push(id) }));
@@ -543,6 +588,87 @@ const pinRail = inspect(render(component,
   { pinned: ['idle'], wide: false }));
 check('rail chip counts pinned idle sessions',
   pinRail.rails[0]?.props?.['aria-label'] === '进行中 · 1' && textOf(pinRail.rails[0]) === '1');
+
+// The 「显示工作区名字」 switch. It is a view preference — it must not change
+// which rows exist, which state they show, or the count badge; it only prefixes
+// the row label with the owning Workspace taken from `useWorkspaces`.
+const offView = inspect(render(component, listState, statusState, { workspaces: workspaceState }));
+check('the workspace switch is off by default',
+  offView.showToggles.length === 1 && offView.showToggles[0].on === false &&
+  offView.showToggles[0].pressed === false &&
+  /显示工作区名字/.test(offView.showToggles[0].label) &&
+  offView.rows.every((row) => row.workspace === ''));
+check('rows keep the plain title while the switch is off',
+  offView.rows.find((row) => row.title === '运行中的会话')?.rowTitle === '打开这个会话 — 运行中的会话');
+check('the workspace switch keeps the dock header one line',
+  // Same chip geometry as the count badge, anchored to the dock header.
+  /\.rsf-wstoggle\s*\{[^}]*width:\s*18px[^}]*height:\s*18px/.test(
+    offView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
+
+const onView = inspect(render(component, listState, statusState, { workspaces: workspaceState, showWorkspace: true }));
+check('turning the switch on stores the preference',
+  showWorkspaceStored() === '1' && onView.showToggles[0].on === true &&
+  onView.showToggles[0].pressed === true && /隐藏工作区名字/.test(onView.showToggles[0].label));
+check('the switch does not change rows, states, or the count',
+  onView.rows.length === offView.rows.length &&
+  onView.rows.map((row) => row.title).join('|') === offView.rows.map((row) => row.title).join('|') &&
+  onView.rows.map((row) => row.state).join('|') === offView.rows.map((row) => row.state).join('|') &&
+  onView.texts.filter((text) => /^\d+$/.test(text)).join('|') === offView.texts.filter((text) => /^\d+$/.test(text)).join('|'));
+check('rows carry the owning Workspace title from useWorkspaces',
+  onView.rows.find((row) => row.title === '运行中的会话')?.workspace === 'ai 工作区' &&
+  onView.rows.find((row) => row.title === '等审批')?.workspace === 'daimaduan');
+check('the automatic first-use Workspace reads as the localized default name',
+  onView.rows.find((row) => row.title === '等计划审')?.workspace === '默认工作区');
+check('a Session outside every Workspace falls back to its cwd basename',
+  onView.rows.find((row) => row.title === '父会话（子代理在跑）')?.workspace === 'running-sessions-float');
+check('a Session with no Workspace and no cwd gets no prefix',
+  onView.rows.find((row) => row.title === '等回答')?.workspace === '');
+check('the row tooltip names the Workspace when it is shown',
+  onView.rows.find((row) => row.title === '运行中的会话')?.rowTitle === '打开这个会话 — 工作区 ai 工作区 / 运行中的会话');
+check('the switch is blue when on, not brand ink',
+  // brand-primary resolves to neutral ink in this theme sheet, so an on-state
+  // that must read as blue has to ride the business-blue token.
+  /\.rsf-wstoggle\.rsf-on\s*\{[^}]*color:\s*var\(--dsw-alias-state-business-primary\)/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
+  !/\.rsf-wstoggle\.rsf-on\s*\{[^}]*color:\s*var\(--dsw-alias-brand-primary\)/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
+check('the switch is muted when off',
+  /\.rsf-wstoggle\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
+check('the Workspace prefix is muted and the title keeps the primary colour',
+  /\.rsf-row-ws\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
+  !/\.rsf-row-title\s*\{[^}]*color:/.test(onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
+// Clicking the header switch flips it and persists; the same page load must
+// then re-render with prefixes without a reload.
+const toggled = inspect(render(component, listState, statusState, { workspaces: workspaceState }));
+toggled.showToggles[0].onClick();
+check('clicking the switch turns it on and stores it',
+  showWorkspaceStored() === '1');
+// The switch is a header control, not a row action: it must still be there when
+// the dock is empty, otherwise there is no way to turn it on before a run starts.
+const emptyWithSwitch = inspect(render(component, { ids: ['idle'], byId: { idle: listState.byId.idle } }, new Map(),
+  { workspaces: workspaceState }));
+check('the switch is reachable in the empty state too',
+  emptyWithSwitch.sections[0]?.props?.className === 'rsf-dock rsf-empty' &&
+  emptyWithSwitch.showToggles.length === 1);
+// A corrupt value must not be read as "on": only the literal '1' counts.
+check('a corrupt switch value degrades to off',
+  inspect(render(component, listState, statusState,
+    { workspaces: workspaceState, showWorkspaceRaw: 'yes' })).showToggles[0].on === false);
+// No `useWorkspaces` standard prop at all (a composition that does not publish
+// it): the switch must still work, rows simply have no Workspace to name. The
+// cwd fallback is NOT a substitute for membership — it stays available, because
+// it is the same fact the official browser uses for ungrouped Sessions.
+const noHookView = inspect(render(component, listState, statusState, { showWorkspace: true, noWorkspaceHook: true }));
+check('a missing useWorkspaces hook does not break the off/on switch',
+  noHookView.showToggles[0].on === true && noHookView.rows.length === offView.rows.length &&
+  noHookView.rows.find((row) => row.title === '运行中的会话')?.workspace === '' &&
+  noHookView.rows.find((row) => row.title === '等审批')?.workspace === '');
+// Workspace names must not leak into a session-level filter: the rows are the
+// same set whether or not the switch is on, i.e. the prefix is presentation only.
+check('Workspace naming never adds or drops rows',
+  onView.rows.map((row) => row.title).join('|') === offView.rows.map((row) => row.title).join('|'));
 
 // The footer row must be allowed to wrap: every entry asks for a full line with a
 // 100% flex basis, so a non-wrapping row squeezes the official entries out of the

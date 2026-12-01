@@ -28,6 +28,13 @@ window.__ModuleLoader__.load({
       en: {
         title: 'In progress',
         running: 'Running',
+        // Header chip that prefixes each row with its Workspace name.
+        workspace: 'Workspace',
+        showWorkspace: 'Show workspace names',
+        hideWorkspace: 'Hide workspace names',
+        // Fallback label for the automatic first-use Workspace title; the real
+        // one comes from the `workspace` namespace when that plugin is loaded.
+        defaultWorkspace: 'Default workspace',
         // The session's own turn is done, but one of its subagents is still
         // working — the official sidebar shows a spinner for exactly this case.
         subagent: 'Subagent running',
@@ -47,6 +54,13 @@ window.__ModuleLoader__.load({
       zh: {
         title: '进行中',
         running: '运行中',
+        // 坞头的开关：开了以后每行标题前面加上工作区名字。
+        workspace: '工作区',
+        showWorkspace: '显示工作区名字',
+        hideWorkspace: '隐藏工作区名字',
+        // 首次使用自动建的工作区标题（`default-workspace`）在界面上的名字；
+        // workspace 插件在时用它的 `workspace.defaultName`，这个只是兜底。
+        defaultWorkspace: '默认工作区',
         // 父会话自己的回合已结束、但子智能体还在跑：官方会话行这时也转圈。
         subagent: '子智能体运行中',
         approval: '等待审批',
@@ -91,6 +105,16 @@ window.__ModuleLoader__.load({
      * leaves the ready catalog.
      */
     const PIN_STORAGE_KEY = 'running-sessions-float:pinned';
+
+    /**
+     * Where the dock remembers 「是否在行标题前显示工作区名字」.
+     *
+     * This is a view preference, not session state: it survives reloads, it
+     * only changes how a row is labelled, and it never touches the two hooks.
+     * Stopping on a per-browser value is deliberate — the switch is a personal
+     * reading preference like the pin list, not something to sync.
+     */
+    const SHOW_WORKSPACE_STORAGE_KEY = 'running-sessions-float:show-workspace';
 
     /** The footer element this dock made wrappable, so it can be undone. */
     let promotedContainer = null;
@@ -225,6 +249,83 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Read whether row titles should be prefixed with their Workspace name.
+     * Only the literal stored `'1'` turns it on, so a corrupt/absent value
+     * degrades to the original (off) rendering.
+     * @returns true when the switch is on.
+     */
+    function readShowWorkspace() {
+      const storage = unreadStorage();
+      if (storage === null) return false;
+      try {
+        return storage.getItem(SHOW_WORKSPACE_STORAGE_KEY) === '1';
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * Persist the switch. A failure only costs persistence across reloads.
+     * @param value - whether Workspace names are shown.
+     */
+    function writeShowWorkspace(value) {
+      const storage = unreadStorage();
+      if (storage === null) return;
+      try {
+        if (value) storage.setItem(SHOW_WORKSPACE_STORAGE_KEY, '1');
+        else storage.removeItem(SHOW_WORKSPACE_STORAGE_KEY);
+      } catch {
+        // Ignore: the in-memory switch still applies on this page.
+      }
+    }
+
+    /**
+     * The first-use Workspace carries this directory name as its title until
+     * the user renames it; the official workspace surfaces show the localized
+     * default name for it instead of the raw segment. Mirror that so the dock
+     * does not print a developer-looking path segment next to the row.
+     */
+    const DEFAULT_WORKSPACE_DIRECTORY = 'default-workspace';
+
+    /**
+     * Resolve the Workspace display name for one Session.
+     *
+     * Workspace membership comes from the `useWorkspaces` snapshot the slot
+     * already provides (`items[].sessionIds` + `items[].title`), so this adds
+     * no request and no Host state. Sessions outside every Workspace (the
+     * ungrouped bucket) fall back to the basename of `summary.cwd`, which is
+     * the same label the official browser uses for them; with neither, there
+     * is no Workspace name to show and the row keeps its plain title.
+     *
+     * @param workspaces - `useWorkspaces` snapshot, or undefined when absent.
+     * @param summary - the Session row.
+     * @param defaultName - localized name of the automatic first-use Workspace.
+     * @returns the Workspace label, or '' when nothing identifies one.
+     */
+    function workspaceNameOf(workspaces, summary, defaultName) {
+      const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items : [];
+      const owner = items.find(item => item && Array.isArray(item.sessionIds)
+        && item.sessionIds.includes(summary.id));
+      const raw = owner ? String(owner.title || '') : workspaceLabelOf(summary.cwd);
+      if (raw === '') return '';
+      return raw === DEFAULT_WORKSPACE_DIRECTORY ? defaultName : raw;
+    }
+
+    /**
+     * Last non-empty segment of a path, accepting both separators — the
+     * official `workspaceTitleOf` helper, inlined because this bundle may only
+     * require react.
+     * @param path - directory path, or undefined.
+     * @returns the basename, or '' when there is none.
+     */
+    function workspaceLabelOf(path) {
+      if (path === undefined || path === null || path === '') return '';
+      const trimmed = String(path).replace(/[/\\]+$/, '');
+      const separator = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+      return trimmed.slice(separator + 1);
+    }
+
+    /**
      * Whether the session currently sits in the main view. Opening a session is
      * exactly what clears the framework's `completionUnread`, so the dock's
      * reminder follows the same rule instead of inventing a "read" flag.
@@ -327,6 +428,8 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   padding: 0;
   gap: 6px;
 }
+/* In the idle strip the empty-state text is the flexing element; the switch
+   still has to stay at the right end, which .rsf-head-end already guarantees. */
 .rsf-dock.rsf-empty .rsf-title {
   font-size: 11px;
   font-weight: 400;
@@ -385,11 +488,21 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   50% { opacity: 0.5; transform: scale(0.75); }
 }
 .rsf-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   font-size: 12px;
 }
-.rsf-count {
+.rsf-head-end {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rsf-count {
   min-width: 18px;
   height: 18px;
   padding: 0 6px;
@@ -441,6 +554,22 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
 .rsf-pin:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
+}
+.rsf-row-ws {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
+.rsf-row-sep {
+  flex: none;
+  /* The row's 8px gap is sized for the trailing state text; tighten it here so
+     the prefix reads as one unit (「工作区 · 标题」) instead of three tokens. */
+  margin-inline: -4px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .rsf-row-title {
   flex: 1 1 auto;
@@ -496,6 +625,47 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
 }
 .rsf-pin[aria-pressed="true"] {
   color: var(--dsw-alias-state-success-primary);
+}
+/* The 「显示工作区名字」switch sits at the right end of the dock header, next to
+   the count badge: same 18px chip geometry as .rsf-count so the header keeps one
+   line height, but it is a button — muted when off, blue when on, with a focus
+   ring that matches the rows. */
+.rsf-wstoggle {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+.rsf-wstoggle:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+/* On is "business blue", not brand-primary: that token resolves to neutral ink
+   in this theme's token sheet, so an eye-catching on-state has to ride the one
+   semantic token that stays blue in both light and dark. The border follows the
+   text so the 18px chip reads blue as a whole, not just its glyph. */
+.rsf-wstoggle.rsf-on {
+  color: var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.rsf-wstoggle.rsf-on:hover {
+  color: var(--dsw-alias-state-business-primary);
+}
+.rsf-wstoggle:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
 }
 `;
     /**
@@ -559,6 +729,38 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
     }
 
     /**
+     * Absent-source stand-in for the optional `useWorkspaces` standard hook.
+     * One stable identity, so calling it instead of the real hook keeps the
+     * hook call site unconditional while degrading to "no Workspace names".
+     * @returns undefined, i.e. no Workspace snapshot.
+     */
+    function absentWorkspaces() {
+      return undefined;
+    }
+    /**
+     * Small tag glyph for the 「显示工作区名字」switch — a label, matching what
+     * the switch does to each row. Uses currentColor so theme tokens drive it.
+     * @returns svg element.
+     */
+    function TagIcon() {
+      return h('svg', {
+        width: 12,
+        height: 12,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 2,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      },
+        h('path', { d: 'M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z' }),
+        h('circle', { cx: 7, cy: 7, r: 1 }),
+      );
+    }
+
+    /**
      * The dock. Renders a full-width block in the sidebar foot (wide sidebar)
      * or a round count chip (collapsed rail), never an overlay.
      * @param props - slot owner props (`wide`) + standard hooks, the plugin's
@@ -566,10 +768,28 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
      * @returns the dock element, the rail chip, or (wide) an idle strip.
      */
     function RunningSessionsDock(props) {
-      const { useSessions, useSessionStatus, openSession, locale, wide } = props;
+      const { useSessions, useSessionStatus, useWorkspaces, openSession, locale, wide } = props;
       const t = useTranslator(locale);
       const list = useSessions(state => state);
       const statuses = useSessionStatus(state => state);
+      // Workspace membership is a standard prop of this slot (see the slot
+      // catalog), so it is always available on a real render; the stand-in only
+      // covers a composition that does not publish it.
+      const workspaces = (typeof useWorkspaces === 'function' ? useWorkspaces : absentWorkspaces)(state => state);
+      // The automatic first-use Workspace is stored as `default-workspace`; the
+      // official surfaces show the localized default name instead. That key
+      // (`workspace.defaultName`) lives in the shared vocabulary, which every
+      // bound namespace falls back to, so the `workspace` binding resolves it.
+      const defaultWorkspaceName = useMemo(() => {
+        if (locale && typeof locale.bind === 'function') {
+          const bound = locale.bind('workspace');
+          if (typeof bound === 'function') {
+            const resolved = bound('workspace.defaultName');
+            if (typeof resolved === 'string' && resolved !== '' && resolved !== 'workspace.defaultName') return resolved;
+          }
+        }
+        return DICTS[FALLBACK].defaultWorkspace;
+      }, [locale, t]);
       // Reminders observed by an earlier page load. Seeded synchronously so the
       // first paint after a refresh already has the row, instead of flashing it
       // in one commit later.
@@ -578,6 +798,15 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
       // Dock-local pins: user-chosen sessions that stay visible even when idle.
       const [pinned, setPinned] = useState(readRememberedPinned);
       const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
+      // 「显示工作区名字」开关，坞头按钮切换，存浏览器本地。
+      const [showWorkspace, setShowWorkspace] = useState(readShowWorkspace);
+      const toggleShowWorkspace = useCallback(() => {
+        setShowWorkspace(current => {
+          const next = !current;
+          writeShowWorkspace(next);
+          return next;
+        });
+      }, []);
 
       // Keep the reminder cache in step with the two hooks: a completion seen
       // live is recorded; opening the session (main view), a new run, or the
@@ -664,6 +893,11 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
           visible.push({
             id,
             title: summary.displayTitle || id,
+            // 开关打开时保持每行带上所属工作区；没工作区信息的行不加前缀，
+            // 宁可少一块也不写「未知」这类假标签。
+            workspace: showWorkspace
+              ? workspaceNameOf(workspaces, summary, defaultWorkspaceName)
+              : '',
             updatedAt: summary.updatedAt || 0,
             live,
             pinned: isPinned,
@@ -672,7 +906,7 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
         }
         visible.sort((left, right) => right.updatedAt - left.updatedAt);
         return visible;
-      }, [list, statuses, t, rememberedUnread, pinnedSet]);
+      }, [list, statuses, t, rememberedUnread, pinnedSet, showWorkspace, workspaces, defaultWorkspaceName]);
 
       const empty = rows.length === 0;
       // The header dot reports activity, not occupancy: as long as one row is
@@ -717,16 +951,41 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
               'aria-hidden': true,
             }),
             h('span', { className: 'rsf-title' }, empty ? t('empty') : t('title')),
-            empty ? null : h('span', { className: 'rsf-count' }, String(rows.length)),
+            // 计数与开关同属坞头右端：一个 `margin-left:auto` 的容器把整段推到
+            // 右边，空态（没有计数）时开关也仍然贴右，不会跑到标题后面。
+            h('span', { className: 'rsf-head-end' },
+              empty ? null : h('span', { className: 'rsf-count' }, String(rows.length)),
+              // 开关只改行标签，不影响过滤与排序；空态下也保留，免得坞在
+              // 「暂无进行中」时藏掉开关，想开还得等有会话在跑。
+              h('button', {
+                type: 'button',
+                className: showWorkspace ? 'rsf-wstoggle rsf-on' : 'rsf-wstoggle',
+                'aria-pressed': showWorkspace ? 'true' : 'false',
+                'aria-label': showWorkspace ? t('hideWorkspace') : t('showWorkspace'),
+                title: showWorkspace ? t('hideWorkspace') : t('showWorkspace'),
+                onClick: toggleShowWorkspace,
+              }, h(TagIcon)),
+            ),
           ),
           empty ? null : h('ul', { className: 'rsf-list' },
             rows.map(row => h('li', { key: row.id, className: 'rsf-item' },
               h('button', {
                 type: 'button',
                 className: 'rsf-row',
-                title: t('openHint') + ' — ' + row.title,
+                // 悬停提示带上工作区：坞里两个同名会话（比如都叫「继续」）只靠
+                // 标题分不开，工作区才是它们真正的区别。
+                title: t('openHint') + ' — ' + (row.workspace === ''
+                  ? row.title
+                  : t('workspace') + ' ' + row.workspace + ' / ' + row.title),
                 onClick: () => { if (openSession) openSession(row.id); },
               },
+                // 开关打开且这一行有工作区时，行变成「工作区 · 会话名字」：
+                // 工作区是 muted 前缀，会话名字仍是主色，两者都在一行里省略。
+                row.workspace === '' ? null : h('span', {
+                  className: 'rsf-row-ws',
+                  title: row.workspace,
+                }, row.workspace),
+                row.workspace === '' ? null : h('span', { className: 'rsf-row-sep', 'aria-hidden': true }, '·'),
                 h('span', { className: 'rsf-row-title' }, row.title),
                 h('span', { className: 'rsf-row-state rsf-' + row.state.tone }, row.state.text),
               ),
