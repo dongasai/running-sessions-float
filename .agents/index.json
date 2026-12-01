@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T17:00:00+0800",
+  "generatedAt": "2026-12-01T15:30:00+0800",
   "generator": "init-architect",
   "root": {
     "name": "running-sessions-float",
@@ -31,16 +31,17 @@
     {
       "name": "running-sessions-float",
       "path": ".",
-      "role": "可安装插件包（仓库根即包）：Host 半边为空，浏览器半边在 sidebar.footer.action 注册「进行中」会话坞（正常流，不浮层）",
+      "role": "可安装插件包（仓库根即包）：Host 半边为空，浏览器半边在 sidebar.footer.action 注册「进行中」会话坞（正常流，不浮层），支持本地 pin 固定会话",
       "language": "JavaScript (ESM) + CSS",
       "entry": ["index.js", "client.js"],
       "interfaces": [
-        "slot sidebar.footer.action: id=running-sessions-float, order=-10, scope=root, no patterns, owner props { wide }; 挂载时 promoteFooterContainer 给该行加 flex-wrap:wrap（含 :has() 兜底；不能改成 column，100% 基准会按高度算），否则会挤掉官方入口",
-        "locale namespace local.runningSessions (en/zh, 9 keys each, incl. subagent)",
-        "retention: running || running subagent (from projectionsBySession[parent].values.subagentCatalog + status snapshot, mirrored from official runningChildCount) || pendingInteraction || completionUnread || local reminder; priority pending > running > subagent > done; header dot settles to rsf-settled when only done rows remain",
-        "inject face { locale, openSession }; owner props { wide } → wide=false 渲染 36px 计数圆片; openSession 每次点击现取 ctx.get('uiWorkspace')（try/catch），不许在 apply 时缓存 —— 该服务由启动更晚的 dsh-client-ui-workspace 提供",
+        "slot sidebar.footer.action: id=running-sessions-float, order=-10, scope=root, no patterns, owner props { wide }; 挂载时 promoteFooterContainer 给该行加 flex-wrap:wrap（含 :has() 兜底；不能改成 column）",
+        "locale namespace local.runningSessions (en/zh, 12 keys each, incl. subagent/pinned/pin/unpin)",
+        "retention: running || running subagent (runningChildCount, subagentCatalog + status snapshot) || pendingInteraction || completionUnread || local unread reminder || local pin; priority pending > running > subagent > done > pinned-idle; header dot settles when only non-live rows remain",
+        "inject face { locale, openSession }; owner props { wide } → wide=false 渲染 36px 计数圆片; openSession 每次点击现取 ctx.get('uiWorkspace')（try/catch），不许在 apply 时缓存",
         "data in: useSessions / useSessionStatus slot props",
-        "side effect out: uiWorkspace.openSession(id)"
+        "side effect out: uiWorkspace.openSession(id)",
+        "localStorage: running-sessions-float:unread (completion reminder ids), running-sessions-float:pinned (dock-pinned ids)"
       ],
       "config": [
         "package.json (dsh.bundle.patch, dsh.client)",
@@ -50,7 +51,7 @@
       ],
       "tests": ["test/smoke.mjs"],
       "importantPaths": [
-        "client.js (644 lines: DICTS/reminder cache/runningChildCount/promoteFooterContainer/CSS/useTranslator/pendingLabel/RunningSessionsDock/apply)",
+        "client.js (798 lines: DICTS/reminder cache/pin storage/runningChildCount/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/RunningSessionsDock/apply)",
         "index.js (8 lines: empty apply)",
         "package.json",
         "cordis.patch.yml"
@@ -66,24 +67,25 @@
       ],
       "pathOnlyFiles": ["icon.svg", "image/1.png"],
       "gaps": [
-        "「已完成」只覆盖主视图之外的结束（官方在会话是主视图时清 completionUnread），且只能靠打开会话清除；坞不做「全部已读」"
+        "「已完成」只覆盖主视图之外的结束（官方在会话是主视图时清 completionUnread），且只能靠打开会话清除；坞不做「全部已读」",
+        "pin 是坞内本地状态，不跨浏览器/设备同步，也不是 DSH 全局 pin"
       ]
     },
     {
       "name": "test",
       "path": "test/",
-      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 51 项行为 + 8 项契约（含走 inject face 的 openSession 导航断言、父子会话子智能体检测）",
+      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 62 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin）",
       "language": "JavaScript (ESM, node:test-free, zero dependency)",
       "entry": ["test/smoke.mjs"],
-      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 59 checks)"],
+      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 70 checks)"],
       "config": [],
       "tests": ["test/smoke.mjs"],
-      "importantPaths": ["test/smoke.mjs (501 lines)"],
+      "importantPaths": ["test/smoke.mjs (597 lines)"],
       "doc": "AGENTS.md#验证规范 (no dedicated module doc by design)",
       "scannedFiles": ["test/smoke.mjs"],
       "pathOnlyFiles": [],
       "gaps": [
-        "无独立模块文档（有意并入根 AGENTS.md「验证规范」，避免与 34 项断言重复）"
+        "无独立模块文档（有意并入根 AGENTS.md「验证规范」，避免与断言细节重复）"
       ]
     }
   ],
@@ -110,7 +112,7 @@
     ]
   },
   "gaps": [
-    "浏览器端视觉/交互（槽位内位置、坞变高时列表变短、同排官方入口是否仍在、窄栏圆片、主题跟随、悬停提示、中英切换）没有自动断言，只能在浏览器按 README 清单人工核",
+    "浏览器端视觉/交互（槽位内位置、坞变高时列表变短、同排官方入口是否仍在、窄栏圆片、主题跟随、悬停提示、中英切换、pin 按钮悬停显隐）没有自动断言，只能在浏览器按 README 清单人工核",
     "未核对已安装 profile 的实际装配状态：workspace-write 沙箱内 dsh --dump-config 会写 profile 根文件（EROFS），属环境限制而非文档缺口",
     "test/ 无独立模块文档（有意）：断言细节以 test/smoke.mjs 与其覆盖表为准"
   ],
@@ -118,6 +120,6 @@
     "续扫入口：读本文件 gaps / coverage.notRead，优先补 icon.svg 之外的新增文件",
     "仓库根就是包，不要再加子目录层；新增包时另开仓库而不是在本仓库里套子目录",
     "发版时同步 package.json version、git tag、README「结构」表与版本行（三处一起动）",
-    "改动过滤/排序/文案/状态归类时，按根 AGENTS.md「改动连带项」同步 smoke、README、IMPLEMENTATION"
+    "改动过滤/排序/文案/状态归类/pin 时，按根 AGENTS.md「改动连带项」同步 smoke、README、IMPLEMENTATION"
   ]
 }

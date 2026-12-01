@@ -33,6 +33,7 @@ const React = {
   },
   Fragment,
   useMemo: (fn) => fn(),
+  useCallback: (fn) => fn,
   useState(init) {
     const index = hookCursor++;
     if (hookSlots.length <= index) {
@@ -60,6 +61,8 @@ const localStorageStub = {
 };
 /** The dock's reminder key — pinned here as part of the storage contract. */
 const UNREAD_KEY = 'running-sessions-float:unread';
+/** The dock's pin key — pinned here as part of the storage contract. */
+const PIN_KEY = 'running-sessions-float:pinned';
 
 let factory;
 const sandbox = {
@@ -186,6 +189,8 @@ const render = (component, sessions, statuses, options = {}) => {
   storage.clear();
   if (options.remembered) storage.set(UNREAD_KEY, JSON.stringify(options.remembered));
   if (options.rememberedRaw !== undefined) storage.set(UNREAD_KEY, options.rememberedRaw);
+  if (options.pinned) storage.set(PIN_KEY, JSON.stringify(options.pinned));
+  if (options.pinnedRaw !== undefined) storage.set(PIN_KEY, options.pinnedRaw);
   hookSlots = [];
   hookDirty = false;
   let tree;
@@ -210,6 +215,11 @@ const render = (component, sessions, statuses, options = {}) => {
 /** The ids the dock currently remembers across page loads. */
 const rememberedIds = () => {
   const raw = storage.get(UNREAD_KEY);
+  return raw === undefined ? [] : JSON.parse(raw);
+};
+/** The ids the dock currently keeps pinned across page loads. */
+const pinnedIds = () => {
+  const raw = storage.get(PIN_KEY);
   return raw === undefined ? [] : JSON.parse(raw);
 };
 
@@ -242,7 +252,12 @@ function inspect(tree) {
     walk(node.props?.children);
   };
   walk(tree);
-  const rows = buttons.map((button) => {
+  const rowButtons = buttons.filter((button) => {
+    const cls = String(button.props?.className || '');
+    return cls.includes('rsf-row') && !cls.includes('rsf-pin');
+  });
+  const pinButtons = buttons.filter((button) => String(button.props?.className || '').includes('rsf-pin'));
+  const rows = rowButtons.map((button) => {
     const children = button.props.children;
     const title = children.find((child) => child?.props?.className === 'rsf-row-title');
     const state = children.find((child) => String(child?.props?.className || '').startsWith('rsf-row-state'));
@@ -253,7 +268,13 @@ function inspect(tree) {
       onClick: button.props.onClick,
     };
   });
-  return { texts, sections, rows, rails, styles, pulses };
+  const pins = pinButtons.map((button) => ({
+    pressed: button.props['aria-pressed'] === 'true',
+    label: button.props['aria-label'] || '',
+    title: button.props.title || '',
+    onClick: button.props.onClick,
+  }));
+  return { texts, sections, rows, pins, rails, styles, pulses };
 }
 
 const view = inspect(render(component, listState, statusState, { openSession: (id) => openedIds.push(id) }));
@@ -408,7 +429,7 @@ check('rail chip settles when only finished-unread rows remain',
 check('dock CSS is in normal flow, not a fixed overlay',
   !/position:\s*fixed/.test(css) && css.includes('data-slot="sidebar.footer.action"'));
 check('finished-unread styling stays on theme tokens',
-  /\.rsf-row-state\.rsf-done\s*\{\s*color:\s*var\(--dsw-alias-label-tertiary\)/.test(css));
+  /\.rsf-row-state\.rsf-done(?:\s*,\s*\.rsf-row-state\.rsf-muted)?\s*\{\s*color:\s*var\(--dsw-alias-label-tertiary\)/.test(css));
 
 // The reminder cache. The framework's `completionUnread` is per-page memory, so
 // a completion observed before a refresh is gone afterwards; the dock keeps its
@@ -443,6 +464,81 @@ check('a still-pending catalog does not prune the reminder',
   JSON.stringify(loadingCache) === JSON.stringify(['finished']) && loading.rows.length === 0);
 check('a corrupt reminder cache degrades to the empty dock',
   corrupt.rows.length === 0 && corrupt.sections[0]?.props?.className === 'rsf-dock rsf-empty');
+
+// Pin: dock-local sessions the user wants to keep visible even when idle.
+const pinnedIdle = inspect(render(component,
+  { phase: 'ready', ids: ['idle'], byId: { idle: listState.byId.idle } },
+  new Map(),
+  { pinned: ['idle'] }));
+check('pinned idle session stays in the dock as muted pinned row',
+  pinnedIdle.rows.length === 1 && pinnedIdle.rows[0].title === '空闲' &&
+  pinnedIdle.rows[0].state === '已固定' && pinnedIdle.rows[0].stateClass === 'rsf-row-state rsf-muted');
+check('pinned idle session does not pulse the header',
+  pinnedIdle.pulses[0]?.props?.className === 'rsf-pulse rsf-settled');
+check('pinned idle row exposes a pressed pin button',
+  pinnedIdle.pins.length === 1 && pinnedIdle.pins[0].pressed === true &&
+  /取消固定/.test(pinnedIdle.pins[0].label));
+
+const pinnedRunning = inspect(render(component,
+  { phase: 'ready', ids: ['run'], byId: { run: listState.byId.run } },
+  new Map(),
+  { pinned: ['run'] }));
+check('pinned active session keeps its live state and shows pin pressed',
+  pinnedRunning.rows.length === 1 && pinnedRunning.rows[0].state === '运行中' &&
+  pinnedRunning.rows[0].stateClass === 'rsf-row-state rsf-live' &&
+  pinnedRunning.pins[0]?.pressed === true);
+
+const pinToggle = inspect(render(component,
+  { phase: 'ready', ids: ['idle'], byId: { idle: listState.byId.idle } },
+  new Map(),
+  { pinned: ['idle'], openSession: (id) => openedIds.push('pin-open:' + id) }));
+pinToggle.pins[0].onClick({ preventDefault() {}, stopPropagation() {} });
+check('clicking pin toggles it off and persists to storage',
+  JSON.stringify(pinnedIds()) === JSON.stringify([]));
+pinToggle.rows[0].onClick();
+check('clicking pinned row still opens the session',
+  openedIds.includes('pin-open:idle'));
+
+const pinToggleOn = inspect(render(component, listState, statusState));
+const approvePin = pinToggleOn.pins[pinToggleOn.rows.findIndex(r => r.title === '等审批')];
+approvePin.onClick({ preventDefault() {}, stopPropagation() {} });
+check('clicking pin on an unpinned row adds it to storage',
+  pinnedIds().includes('approve'));
+
+const pinReload = inspect(render(component,
+  { phase: 'ready', ids: ['idle'], byId: { idle: listState.byId.idle } },
+  new Map(),
+  { pinned: ['idle'] }));
+check('pinned id survives reload and is written back',
+  pinReload.rows.length === 1 && JSON.stringify(pinnedIds()) === JSON.stringify(['idle']));
+
+const pinGone = inspect(render(component,
+  { phase: 'ready', ids: ['run'], byId: { run: listState.byId.run } },
+  new Map(),
+  { pinned: ['gone'] }));
+check('ready catalog prunes pins for sessions that are gone',
+  JSON.stringify(pinnedIds()) === JSON.stringify([]) && pinGone.rows.length === 1);
+
+const pinBlank = inspect(render(component,
+  { phase: 'ready', ids: ['blank'], byId: { blank: listState.byId.blank } },
+  new Map(),
+  { pinned: ['blank'] }));
+check('blank sessions are not kept by pin',
+  pinBlank.rows.length === 0 && JSON.stringify(pinnedIds()) === JSON.stringify([]));
+
+const pinCorrupt = inspect(render(component,
+  { phase: 'ready', ids: ['idle'], byId: { idle: listState.byId.idle } },
+  new Map(),
+  { pinnedRaw: '{not json' }));
+check('corrupt pin cache degrades without phantom rows',
+  pinCorrupt.rows.length === 0 && pinCorrupt.sections[0]?.props?.className === 'rsf-dock rsf-empty');
+
+const pinRail = inspect(render(component,
+  { phase: 'ready', ids: ['idle'], byId: { idle: listState.byId.idle } },
+  new Map(),
+  { pinned: ['idle'], wide: false }));
+check('rail chip counts pinned idle sessions',
+  pinRail.rails[0]?.props?.['aria-label'] === '进行中 · 1' && textOf(pinRail.rails[0]) === '1');
 
 // The footer row must be allowed to wrap: every entry asks for a full line with a
 // 100% flex basis, so a non-wrapping row squeezes the official entries out of the

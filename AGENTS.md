@@ -28,6 +28,7 @@
 | 2026-10-30 | **修复刷新丢未读**：用户报告坞里一条灰字「已完成」的未读会话，刷新页面后消失。根因在上游：`completionUnread` 是 `dsh-client-ui-session` 里 `UiSession` 的浏览器内存 `Set`，页面重建后只按列表 `running` 填基线，不会把已停下的会话重新标成未读（官方侧栏同一字段，同样丢）。补救放在坞：看到 `completionUnread` 就把会话 id 写进 `localStorage['running-sessions-float:unread']`，刷新后按「已完成」显示；会话进主视图（`retainedBy.mainView > 0`）、重新运行、或从 ready 目录里消失时清除；`completionUnread === false` 在刷新后**不**作为清除信号。**这是提醒缓存，不是第二份真相**：只存 id 数组、不覆盖两个 Hook 的任何事实、不新增 Host 状态。新增 4 个 helper（`unreadStorage` / `readRememberedUnread` / `writeRememberedUnread` / `inMainView` / `sameIds`）、组件里一个 `useState` + 一个 `useEffect`；`client.js` 477 → 601 行。smoke 换成能跑 `useState` / `useEffect` 的最小 hook 运行时（每次 `render()` 是一次页面加载），42 → 53 项，并做两次变异验证（断读取 → 5 项 FAIL；断清除 → 2 项 FAIL）。同步 README、IMPLEMENTATION、本文件。 |
 | 2026-11-20 | 发布 `0.4.0`：把 10-30 的刷新未读提醒缓存与 11-20 的子智能体识别一起提交；`package.json` 版本、README 钉版本示例与验证输出三处同步，打附注 tag `0.4`，推送 origin 的 main 与 tag。 |
 | 2026-11-20 | **修复「父会话在跑却检测不到」**：用户报 `session-b888c6c6-…`（「梳理进度」）在官方侧栏转圈显示「1 个子智能体运行中」，坞里却没有它。查浏览器内的实时 Hook 快照确认：父会话自身 `running: false` / `completionUnread: false`，活动全部在 `projectionsBySession[父].values.subagentCatalog` 的子会话上（子 id `b7b8b072-…`，`status.running: true`）；官方工作区行用 `runningChildCount` 给父行画转圈点，而坞只看父的 `running` 且把子行按 `origin === 'subagent'` 过滤，于是整条任务消失。照抄官方算法加 `runningChildCount`，父会话有 running 子会话时显示 live 的「子智能体运行中」（新 key `subagent`，zh/en 各 9 个 key）。`client.js` 601 → 644 行；smoke 53 → 59 项（6 条父子回归断言）。同步 README、IMPLEMENTATION、本文件。随 `0.4.0` 发版（与 10-30 那批未提交的提醒缓存改动同批提交）。 |
+| 2026-12-01 | **增加 pin 固定会话功能**：坞里每行加 pin 按钮，可把会话固定在坞中；被 pin 的空闲会话仍保留，显示 muted「已固定」，但不伪造 running/pending/done，也不让坞头脉冲。pin 只存在浏览器 `localStorage['running-sessions-float:pinned']`（字符串 id 数组），`list.phase === 'ready'` 后清掉目录里已消失或 blank 的 id。新增 DICTS key `pinned` / `pin` / `unpin`（en/zh 各 12 个 key）。`client.js` 644 → 798 行；smoke 59 → 70 项（62 行为 + 8 契约）。同步 README、IMPLEMENTATION、本文件。 |
 
 ## 项目是什么
 
@@ -40,15 +41,15 @@
   筛出 running / 运行中子智能体 / pending / 完成未读（`completionUnread`）的会话，点击走 `uiWorkspace.openSession`。
 
 它不新增数据源、不轮询、不改会话；样式与文案都在 `client.js` 里，无构建、无依赖。唯一的落盘是
-`localStorage` 里一份「已完成未读」的提醒缓存（官方 `completionUnread` 只是本页内存，刷新即丢，
-见约束 3/4）。
+`localStorage` 里两份小缓存：`running-sessions-float:unread`（已完成未读提醒，见约束 3/4）与
+`running-sessions-float:pinned`（用户钉在坞里的会话 id 列表，见约束 4）。
 
 ## 命令
 
 | 目的 | 命令 |
 |---|---|
 | 语法自检（两半） | `node --check index.js && node --check client.js` |
-| 冒烟 + 包契约（59 项，先跑这个） | `node test/smoke.mjs` |
+| 冒烟 + 包契约（70 项，先跑这个） | `node test/smoke.mjs` |
 | 校验 manifest | `node -e 'const p=require("./package.json");console.log(p.name,p.version,p.dsh)'` |
 | 校验 patch | `python3 -c "import yaml;print(yaml.safe_load(open('cordis.patch.yml')))"` |
 | 装进 profile（宿主 shell） | `dsh plugin --profile web add "link:$(pwd)"`（在仓库根执行；也可 `dsh plugin --profile web add github:dongasai/running-sessions-float`） |
@@ -89,20 +90,20 @@ graph TD
 | 模块 | 路径 | 职责 | 入口 | 文档 |
 |---|---|---|---|---|
 | 插件包 | `.`（仓库根） | 可安装单元：Host 空、浏览器半边注册坞 | `index.js` / `client.js` | 本文件「对外接口」「数据模型」 |
-| 测试 | `test/` | 组件行为 + manifest / patch / 槽位 / 字典契约（59 项） | `test/smoke.mjs` | 本文件「验证规范」、README「怎么验证」 |
+| 测试 | `test/` | 组件行为 + manifest / patch / 槽位 / 字典契约（70 项） | `test/smoke.mjs` | 本文件「验证规范」、README「怎么验证」 |
 
 模块只有这两个：仓库根本身就是包，不再有「文档编排层 + 子包」两层。
 
 ## 文件地图
 
 ```text
-client.js        浏览器半边（644 行）：DICTS / 提醒缓存读写 / runningChildCount / promoteFooterContainer / CSS / useTranslator / pendingLabel / RunningSessionsDock / apply
+client.js        浏览器半边（798 行）：DICTS / 提醒缓存 / pin 存储 / runningChildCount / promoteFooterContainer / CSS / useTranslator / pendingLabel / PinIcon / RunningSessionsDock / apply
 index.js         Host 半边：8 行，空 apply()
 cordis.patch.yml insert id=running-sessions-float → @dongasai/running-sessions-float
 package.json     dsh.bundle.patch + dsh.client { platform: web, immediately: true, inject: [session UI] }
 locale/*.json    只有 meta.title / meta.description（插件页）
 image/1.png      README 顶部的预览截图（文档资产，不进 npm files）
-test/smoke.mjs   vm + 最小 hook 运行时渲染 + 包契约，59 项
+test/smoke.mjs   vm + 最小 hook 运行时渲染 + 包契约，70 项
 .agents/index.json 扫描状态：模块清单 / 覆盖率 / 缺口 / 续扫入口
 README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 ```
@@ -126,20 +127,25 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 2. **只 `require('react')`**。要用别的客户端包，必须同时写进 `package.json` 的 `dsh.client.inject`，
    否则客户端模块解析不到。
 3. **数据只走标准 Hook**：`useSessions` / `useSessionStatus` 都是官方快照。不要轮询 `agent/status`，
-   不要新增 Host 路由 / 状态 —— 坞是聚合视图，不是第二份真相。唯一例外是「已完成未读」的**提醒缓存**：
-   官方 `completionUnread` 存在浏览器内存（页面重建即丢），坞把**看到过的会话 id 数组**写进
-   `localStorage['running-sessions-float:unread']`，只为让那行「已完成」活过刷新。不许存标题 / 消息 /
-   任何会话内容，不许用它覆盖两个 Hook 的任何事实（它永远不产生「运行中」「等待审批」），也不许把它搬到
-   Host 侧。写入见 `writeRememberedUnread`，读取见 `readRememberedUnread`，清除规则见约束 4。
+   不要新增 Host 路由 / 状态 —— 坞是聚合视图，不是第二份真相。唯一例外是两份浏览器本地小缓存，都只存会话
+   id 数组、不存标题/消息/内容、不搬到 Host、也不覆盖两个 Hook 的事实：
+   - `running-sessions-float:unread`：已完成未读提醒。官方 `completionUnread` 只在本页内存，坞把看到过的 id
+     记下来，让「已完成」行活过刷新；它永远不产生「运行中」「等待审批」。写入/读取见
+     `writeRememberedUnread` / `readRememberedUnread`，清除规则见约束 4。
+   - `running-sessions-float:pinned`：用户主动钉住的会话。被 pin 的空闲会话仍显示为 muted「已固定」，但
+     `live: false`，不伪造 running/pending/done，不让坞头脉冲。写入/读取见 `writeRememberedPinned` /
+     `readRememberedPinned`，清理规则见约束 4。
 4. **过滤与优先级是契约**：`blank` 与 `origin === 'subagent'` 的子行不进坞；保留条件是
-   `running || 运行中子智能体 || pendingInteraction || completionUnread || 本地提醒`（子智能体计数照抄官方
+   `running || 运行中子智能体 || pendingInteraction || completionUnread || 本地未读提醒 || 本地 pin`（子智能体计数照抄官方
    `runningChildCount`，读 `subagentCatalog` + 状态快照）；有 `pendingInteraction` 的行
-   **优先显示待处理**（即使 running 为真），其次是运行中、子智能体运行中，最后才是「已完成」；排序只看 `updatedAt` 降序。
-   `completionUnread` 只从状态快照读、缺字段按 `false`（列表快照里没有这个事实，不许猜）。本地提醒只补
+   **优先显示待处理**（即使 running 为真），其次是运行中、子智能体运行中，再是「已完成」，最后才是仅被 pin
+   的空闲会话（muted「已固定」，`live: false`）；排序只看 `updatedAt` 降序。
+   `completionUnread` 只从状态快照读、缺字段按 `false`（列表快照里没有这个事实，不许猜）。本地未读提醒只补
    「刷新后那条事实没了」的缺口，清除条件三选一：会话进主视图（`retainedBy.mainView > 0`，也就是打开它）、
    重新运行、或 `list.phase === 'ready'` 后从目录消失；**刷新后 `completionUnread === false` 不算清除信号**
-   （那只是「本页不知道」）。改任何一条同时改 `test/smoke.mjs`、README「它怎么判断」与 IMPLEMENTATION
-   「过滤规则」「为什么在本地记完成未读」。
+   （那只是「本页不知道」）。本地 pin 是用户意图：pin 的会话即使空闲也留在坞里，但 pin 不产生 live/pending/done
+   事实；`list.phase === 'ready'` 后从目录消失或变成 blank 的 id 要清理。改任何一条同时改 `test/smoke.mjs`、
+   README「它怎么判断」与 IMPLEMENTATION「过滤规则」「为什么在本地记完成未读」「为什么 pin 是坞内本地状态」。
 5. **slot 契约**：`sidebar.footer.action` 是 list 槽（`scope: root`，owner props 只有 `wide`），id
    `running-sessions-float`、order `-10`（负值才排在官方动作之前）；该槽没有 patterns。注册必须走
    `ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register(...))`，等槽位存在再注册。
@@ -176,11 +182,12 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 - 空白会话与 subagent 子会话行不显示 —— 过滤是刻意的；但父会话在有子智能体在跑时显示「子智能体运行中」，一个任务仍只占一行。
 - 未知 `pendingInteraction.kind` 落到「等待回答」—— 归类兜底，不是漏了某个分支。
 - 「已完成」只覆盖**主视图之外**的结束（官方在会话是主视图时清 `completionUnread`），而且只能靠打开会话清除 ——
-  坞不做「全部已读」按钮，那要 Host 或官方接口，越过只读边界。只剩「已完成」时坞头圆点静止（`rsf-settled`），
+  坞不做「全部已读」按钮，那要 Host 或官方接口，越过只读边界。只剩「已完成」/「已固定」这类非 live 行时坞头圆点静止（`rsf-settled`），
   不再脉冲假装有任务在跑。
 - 「已完成」提醒活过刷新靠坞自己的 `localStorage` 缓存：官方 `completionUnread` 是浏览器内存里的 `Set`，
   页面重建即丢（官方侧栏同样丢），所以缓存是补救而不是第二份真相。代价：按浏览器存、不跟账号同步；
   在别的页签打开过该会话，本页那行不会自动消失。取舍见 IMPLEMENTATION「为什么在本地记完成未读」。
+- pin 是**坞内本地状态**，不是 DSH 全局 pin：只存在浏览器 `localStorage['running-sessions-float:pinned']`，只存会话 id。被 pin 的空闲会话显示 muted「已固定」、`live: false`，不会让坞头脉冲；会话重新 running/pending/done 时按真实状态显示，pin 只表示「空闲时也留着」。`list.phase === 'ready'` 后会清理目录里不存在或 blank 的 id。代价：不跨浏览器/设备同步，不影响官方侧栏。取舍见 IMPLEMENTATION「为什么 pin 是坞内本地状态」。
 - 点击导航依赖**运行时才存在的** `uiWorkspace`：它在 `apply` 时通常还没挂，所以每次都现取；服务真缺席时点击是
   no-op（不报错）。取舍见 IMPLEMENTATION「服务注入的时机」。
 - 空态仍留一行无边框细字 —— 保留固定座位，避免整块消失。
@@ -193,7 +200,7 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 | `package.json` | `exports["."] = ./index.js`、`exports["./client"] = ./client.js`；`dsh.bundle.patch` 指 patch，`dsh.client` 声明 web + 启动即加载 + 依赖 session UI 包 |
 | `cordis.patch.yml` | `insert` 一行：id `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | Host 半边，导出空 `apply()`（8 行），只给 bundle 一个挂载入口 |
-| `client.js` | 浏览器半边（644 行）：`DICTS` / 提醒缓存读写 / `runningChildCount` / `promoteFooterContainer` / `CSS` / `useTranslator` / `pendingLabel` / `RunningSessionsDock` / `apply` |
+| `client.js` | 浏览器半边（798 行）：`DICTS` / 提醒缓存 / pin 存储 / `runningChildCount` / `promoteFooterContainer` / `CSS` / `useTranslator` / `pendingLabel` / `PinIcon` / `RunningSessionsDock` / `apply` |
 
 加载路径：`dsh.client.immediately: true` → 启动即加载，不等面板打开；`inject` 里的
 `@deepseek-ai/dsh-client-ui-session` 先激活，`useSessions` / `useSessionStatus` 才在渲染前就位。
@@ -203,7 +210,7 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 | 面 | 契约 |
 |---|---|
 | slot | `sidebar.footer.action`（list 槽，`scope: root`，owner props 只有 `wide`，无 patterns），id `running-sessions-float`，`order: -10`（负值排在官方动作默认 0 之前）；注册走 `ctx.slots.inject(...)` 等槽存在。挂载时给该行加 `flex-wrap: wrap`（`promoteFooterContainer`），每个入口各占一行、官方入口排在坞下面 |
-| locale | 命名空间 `local.runningSessions`；en / zh 各 9 个 key（`title` `running` `subagent` `approval` `plan` `answer` `done` `empty` `openHint`） |
+| locale | 命名空间 `local.runningSessions`；en / zh 各 12 个 key（`title` `running` `subagent` `approval` `plan` `answer` `done` `pinned` `pin` `unpin` `empty` `openHint`） |
 | inject face | 组件拿到 `{ locale, openSession }`；`openSession` **每次点击现取** `ctx.get('uiWorkspace')`（`try/catch` 包住）再判 `openSession` 是否存在 —— 不许在 `apply` 时缓存，见约束 7 |
 | 数据入 | slot 标准 props：`useSessions(select)` / `useSessionStatus(select)` |
 | 副作用出 | 仅 `uiWorkspace.openSession(sessionId)`（点击行） |
@@ -234,16 +241,18 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 | `useSessions` | `ids[]`、`byId[id] = { displayTitle, updatedAt, running, blank, origin, retainedBy }`、`projectionsBySession[父].values.subagentCatalog` | 候选集、标题、排序键、过滤、运行中子智能体计数 |
 | `useSessionStatus` | `Map<id, { running, pendingInteraction: { kind }, completionUnread }>` | 实时运行态、待办归类、「已完成」提醒（**只在当前页有效**，页面重建即丢） |
 | `localStorage` | 键 `running-sessions-float:unread`，值 `string[]`（会话 id，无其它内容） | 提醒缓存：刷新后补回「已完成」行；清除规则见规则 5 |
-| 派生 `rows` | `{ id, title, updatedAt, live, state: { text, tone } }` | 按 `updatedAt` 降序；`tone` 为 `live` / `warn` / `done`；`live` 表示「还在跑或在等你」 |
+| `localStorage` | 键 `running-sessions-float:pinned`，值 `string[]`（会话 id，无其它内容） | 坞内 pin：被 pin 的空闲会话仍显示为 muted「已固定」；`ready` 后清理消失/blank 的 id |
+| 派生 `rows` | `{ id, title, updatedAt, live, pinned, state: { text, tone } }` | 按 `updatedAt` 降序；`tone` 为 `live` / `warn` / `done` / `muted`；`live` 表示「还在跑或在等你」，仅 pin 的空闲行 `live: false` |
 
 规则要点（改任一条要同步 smoke / README / IMPLEMENTATION）：
 
 1. `blank === true` 与 `origin === 'subagent'` 的子行不进坞；
-2. 保留条件是 `running || 运行中子智能体 || pendingInteraction || completionUnread || 本地提醒`；子智能体计数照抄官方 `runningChildCount`：`subagentCatalog` 里子 id 的状态 `running` 优先、缺字段退回 `byId[子id].running`；
-3. 显示优先级 待处理 > 运行中 > 子智能体运行中 > 已完成：有 `pendingInteraction` 时**优先显示待处理**，即使 `running` 为真；父会话自己停下但子智能体在跑时显示「子智能体运行中」（`tone: 'live'`）；只有停下且 `completionUnread` 时才显示「已完成」（`tone: 'done'`，次级文字色）；
+2. 保留条件是 `running || 运行中子智能体 || pendingInteraction || completionUnread || 本地未读提醒 || 本地 pin`；子智能体计数照抄官方 `runningChildCount`：`subagentCatalog` 里子 id 的状态 `running` 优先、缺字段退回 `byId[子id].running`；
+3. 显示优先级 待处理 > 运行中 > 子智能体运行中 > 已完成 > 已固定：有 `pendingInteraction` 时**优先显示待处理**，即使 `running` 为真；父会话自己停下但子智能体在跑时显示「子智能体运行中」（`tone: 'live'`）；只有停下且 `completionUnread`/本地未读提醒命中时显示「已完成」（`tone: 'done'`）；仅被 pin 的空闲会话显示「已固定」（`tone: 'muted'`, `live: false`），pin 不伪造 live/pending/done。
 4. `kind` 做小写包含匹配：含 `plan` → 计划待审，含 `approval` / `permission` → 等待审批，其余 → 等待回答；
-5. `completionUnread` 只从状态快照读，缺字段按 `false`（列表快照里没有这个事实）；`retainedBy` 只用来判「是不是主视图」（决定提醒要不要清），不参与别的判断。本地提醒写入 = 状态快照 `completionUnread === true`；清除 = 主视图 / 重新运行 / ready 后从目录消失。
-6. 坞头状态点看 `rows.some(row => row.live)`：有活跃行才脉冲，只剩「已完成」时用 `rsf-settled`（静止 6px）。
+5. `completionUnread` 只从状态快照读，缺字段按 `false`（列表快照里没有这个事实）；`retainedBy` 只用来判「是不是主视图」（决定提醒要不要清），不参与别的判断。本地未读提醒写入 = 状态快照 `completionUnread === true`；清除 = 主视图 / 重新运行 / ready 后从目录消失；刷新后 `completionUnread === false` 不算清除信号。
+6. 本地 pin 是用户意图，不是会话事实：存 `running-sessions-float:pinned`（id 数组）；点 pin 按钮切换并持久化；`list.phase === 'ready'` 后清理目录里不存在或 blank 的 id；localStorage 不可用时退化为当前页有效。
+7. 坞头状态点看 `rows.some(row => row.live)`：有活跃行才脉冲，只剩「已完成」/「已固定」这类非 live 行时用 `rsf-settled`（静止 6px）。
 
 ## 验证规范
 
@@ -252,20 +261,15 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 ```bash
 node --check client.js
 node --check index.js
-node test/smoke.mjs   # 59 项，必须 ALL PASS
+node test/smoke.mjs   # 70 项，必须 ALL PASS
 ```
 
-`test/smoke.mjs` 用 `vm` 加载本包的 `client.js`、最小 hook 运行时（`useState` / `useEffect`；每次 `render()`
-是一次页面加载）渲染，51 项行为断言（过滤 / 排序 / 六种状态（含子智能体运行中）/ 父子会话回归（有 running 子会话时父行 live 且可点开、子停 / 投影缺席 / blank 父不列、子状态覆盖过期目录标记）/
-计数 / 点击转发（含「已完成」行）/ **inject face 的 `openSession` 真能跳转、apply 时不缓存服务、晚到的
-`uiWorkspace` 仍可用、缺失时不抛** / 坞头状态点（活跃脉冲 / 只剩已完成时静止 / 空态）/ 空态 / locale 回落 /
-无 openSession / en 字典注册 / 窄栏圆片与计数与静止点 / CSS 无 `position: fixed` / 「已完成」配色只用主题 token /
-挂载时给底部动作行加 `flex-wrap: wrap`（锚点是该行唯一子元素时也生效）、卸载时还原 /
-**提醒缓存**（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化））
-+ 8 项包契约（client id 与包名一致、注册在 `sidebar.footer.action`、`order < 0`、patch 行指向本包、
-`files` 含运行文件、zh/en 键集合相同、每个 `t()` 键两本都有、只 require react）。
+`test/smoke.mjs` 用 `vm` 加载本包的 `client.js`、最小 hook 运行时（`useState` / `useEffect` / `useMemo` / `useCallback`；每次 `render()` 是一次页面加载）渲染，62 项行为断言 + 8 项包契约 = 70 项：
 
-命令行证明不了的部分（位置、遮挡、主题、悬停、语言切换）照 README 的浏览器打勾清单人工核；
+- 行为：过滤 / 排序 / 状态（运行中、子智能体运行中、等待审批、计划待审、等待回答、已完成、已固定）/ 父子会话回归 / 计数 / 点击转发（含「已完成」行）/ **inject face 的 `openSession` 真能跳转、apply 时不缓存服务、晚到的 `uiWorkspace` 仍可用、缺失时不抛** / 坞头状态点（活跃脉冲 / 只剩非 live 时静止 / 空态）/ 空态 / locale 回落 / 无 openSession / en 字典注册 / 窄栏圆片与计数与静止点 / CSS 无 `position: fixed` / 「已完成」配色只用主题 token / 挂载时给底部动作行加 `flex-wrap: wrap`（锚点是该行唯一子元素时也生效）、卸载时还原 / **提醒缓存**（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）/ **pin**（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）。
+- 包契约：client id 与包名一致、注册在 `sidebar.footer.action`、`order < 0`、patch 行指向本包、`files` 含运行文件、zh/en 键集合相同、每个 `t()` 键两本都有、只 require react。
+
+命令行证明不了的部分（位置、遮挡、主题、悬停、语言切换、pin 按钮悬停显隐）照 README 的浏览器打勾清单人工核；
 **不要声称跑过浏览器清单**，除非真的在页面里看过。
 
 ## 常见问题 (FAQ)
@@ -284,6 +288,8 @@ node test/smoke.mjs   # 59 项，必须 ALL PASS
 - **坞盖住会话列表**：说明被改回了 `position: fixed` / `shell.overlay`，这违反约束 5。
 - **加一个可见文案就红**：smoke 双向校验 zh/en 键与每个 `t()` 键，先补齐 `DICTS` 两本。
 - **「已完成」行点了不消失**：点击只切视图，官方要把该会话变成主视图才清标记，可能滞后一拍；别在坞里自己造「已读」状态。
+- **pin 的会话刷新后还在，但换浏览器没了**：pin 存在 `localStorage['running-sessions-float:pinned']`，只在当前浏览器有效；这是坞内本地意图，不是 DSH 全局 pin。
+- **pin 的会话消失了**：`list.phase === 'ready'` 后会清理目录里不存在或 blank 的 pin id；也可能是 localStorage 被清或不可用。
 - **要改 `openSession` 的取服务方式**：必须同时跑 smoke 里走 inject face 的 4 条断言；只测 `openSession` 作为 prop 的转发是测不到缓存 bug 的（曾被 38 项全绿瞒过去）。
 - **不要为了「方便」加 Host 逻辑**：那会改变生效条件、权限与验证方式，等于换一类插件。
 

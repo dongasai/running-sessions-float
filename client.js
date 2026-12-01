@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useEffect, useMemo, useState } = React;
+    const { useCallback, useEffect, useMemo, useState } = React;
 
     /** Locale namespace owned by this plugin. */
     const NS = 'local.runningSessions';
@@ -37,6 +37,10 @@ window.__ModuleLoader__.load({
         // Same wording and meaning as the host's own session rows: the run
         // stopped while you were elsewhere and the result has not been seen yet.
         done: 'Completed',
+        // A dock-local reminder the user asked to keep visible.
+        pinned: 'Pinned',
+        pin: 'Pin to dock',
+        unpin: 'Unpin from dock',
         empty: 'Nothing in progress',
         openHint: 'Open this session',
       },
@@ -50,6 +54,10 @@ window.__ModuleLoader__.load({
         answer: '等待回答',
         // 与官方会话行同一措辞：跑完了但结果还没看过（对应 completionUnread）。
         done: '已完成',
+        // 用户主动要求留在坞里的会话：即使空闲也不消失。
+        pinned: '已固定',
+        pin: '固定到坞',
+        unpin: '取消固定',
         empty: '暂无进行中',
         openHint: '打开这个会话',
       },
@@ -72,6 +80,17 @@ window.__ModuleLoader__.load({
      * overrides the hooks.
      */
     const UNREAD_STORAGE_KEY = 'running-sessions-float:unread';
+
+    /**
+     * Where the dock remembers sessions the user pinned to it.
+     *
+     * Pinning is dock-local (not DSH's global session pin): a pinned session
+     * stays visible in this dock even when it is idle, so the user can jump
+     * back to it quickly. The cache is only ids, never session content; a pin
+     * never fakes running/pending/done state and is pruned when the session
+     * leaves the ready catalog.
+     */
+    const PIN_STORAGE_KEY = 'running-sessions-float:pinned';
 
     /** The footer element this dock made wrappable, so it can be undone. */
     let promotedContainer = null;
@@ -165,6 +184,41 @@ window.__ModuleLoader__.load({
       try {
         if (ids.length === 0) storage.removeItem(UNREAD_STORAGE_KEY);
         else storage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(ids));
+      } catch {
+        // Ignore: the dock keeps working from React state alone.
+      }
+    }
+
+    /**
+     * Read the dock-pinned ids. Corrupt/unreadable storage degrades to none so
+     * a bad cache never breaks the dock.
+     * @returns pinned session ids, in write order.
+     */
+    function readRememberedPinned() {
+      const storage = unreadStorage();
+      if (storage === null) return [];
+      try {
+        const raw = storage.getItem(PIN_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter(id => typeof id === 'string' && id !== '');
+      } catch {
+        return [];
+      }
+    }
+
+    /**
+     * Persist the dock-pinned ids. A failure only costs persistence across
+     * reloads; the in-memory pin still applies on this page.
+     * @param ids - ids to keep, in display order.
+     */
+    function writeRememberedPinned(ids) {
+      const storage = unreadStorage();
+      if (storage === null) return;
+      try {
+        if (ids.length === 0) storage.removeItem(PIN_STORAGE_KEY);
+        else storage.setItem(PIN_STORAGE_KEY, JSON.stringify(ids));
       } catch {
         // Ignore: the dock keeps working from React state alone.
       }
@@ -358,8 +412,15 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   flex-direction: column;
   gap: 2px;
 }
+.rsf-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 .rsf-row {
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -376,7 +437,8 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
 .rsf-row:hover {
   background: var(--dsw-alias-bg-layer-2);
 }
-.rsf-row:focus-visible {
+.rsf-row:focus-visible,
+.rsf-pin:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
 }
@@ -398,8 +460,40 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
 .rsf-row-state.rsf-warn {
   color: var(--dsw-alias-state-warn-primary);
 }
-.rsf-row-state.rsf-done {
+.rsf-row-state.rsf-done,
+.rsf-row-state.rsf-muted {
   color: var(--dsw-alias-label-tertiary);
+}
+.rsf-pin {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+.rsf-item:hover .rsf-pin,
+.rsf-item:focus-within .rsf-pin,
+.rsf-pin[aria-pressed="true"] {
+  opacity: 1;
+}
+.rsf-pin:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+.rsf-pin[aria-pressed="true"] {
+  color: var(--dsw-alias-brand-primary);
 }
 `;
     /**
@@ -439,6 +533,30 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
     }
 
     /**
+     * Small pin glyph for the row toggle. Uses currentColor so theme tokens
+     * drive it through the button's color.
+     * @returns svg element.
+     */
+    function PinIcon() {
+      return h('svg', {
+        width: 14,
+        height: 14,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 2,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      },
+        h('line', { x1: 12, y1: 17, x2: 12, y2: 22 }),
+        h('path', { d: 'M9 9V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5' }),
+        h('path', { d: 'M7.5 9h9l1 2-2 2v2l-3.5 2L8.5 15v-2l-2-2 1-2z' }),
+      );
+    }
+
+    /**
      * The dock. Renders a full-width block in the sidebar foot (wide sidebar)
      * or a round count chip (collapsed rail), never an overlay.
      * @param props - slot owner props (`wide`) + standard hooks, the plugin's
@@ -455,6 +573,9 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
       // in one commit later.
       const [remembered, setRemembered] = useState(readRememberedUnread);
       const rememberedUnread = useMemo(() => new Set(remembered), [remembered]);
+      // Dock-local pins: user-chosen sessions that stay visible even when idle.
+      const [pinned, setPinned] = useState(readRememberedPinned);
+      const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
 
       // Keep the reminder cache in step with the two hooks: a completion seen
       // live is recorded; opening the session (main view), a new run, or the
@@ -484,6 +605,22 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
         setRemembered(ids);
       }, [list, statuses, remembered]);
 
+      useEffect(() => {
+        if (!list || list.phase !== 'ready') return;
+        const ids = pinned.filter(id => list.byId && list.byId[id] && list.byId[id].blank !== true);
+        if (sameIds(new Set(ids), pinnedSet)) return;
+        writeRememberedPinned(ids);
+        setPinned(ids);
+      }, [list, pinned, pinnedSet]);
+
+      const togglePin = useCallback((id) => {
+        setPinned(current => {
+          const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
+          writeRememberedPinned(next);
+          return next;
+        });
+      }, []);
+
       const rows = useMemo(() => {
         if (!list || !Array.isArray(list.ids)) return [];
         const visible = [];
@@ -506,7 +643,8 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
           // reload cannot erase it. Never for a session that is open right now:
           // looking at it is what marks it read.
           const rememberedHere = !done && !inMainView(summary) && rememberedUnread.has(id);
-          if (!running && !childRunning && !pending && !done && !rememberedHere) continue;
+          const isPinned = pinnedSet.has(id);
+          if (!running && !childRunning && !pending && !done && !rememberedHere && !isPinned) continue;
           // `live` mirrors the branch that actually won, so a "still working
           // for you" row and the header pulse can never disagree.
           let state;
@@ -514,8 +652,11 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
           if (pending) state = pendingLabel(pending.kind, t);
           else if (running) state = { text: t('running'), tone: 'live' };
           else if (childRunning) state = { text: t('subagent'), tone: 'live' };
-          else {
+          else if (done || rememberedHere) {
             state = { text: t('done'), tone: 'done' };
+            live = false;
+          } else {
+            state = { text: t('pinned'), tone: 'muted' };
             live = false;
           }
           visible.push({
@@ -523,12 +664,13 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
             title: summary.displayTitle || id,
             updatedAt: summary.updatedAt || 0,
             live,
+            pinned: isPinned,
             state,
           });
         }
         visible.sort((left, right) => right.updatedAt - left.updatedAt);
         return visible;
-      }, [list, statuses, t, rememberedUnread]);
+      }, [list, statuses, t, rememberedUnread, pinnedSet]);
 
       const empty = rows.length === 0;
       // The header dot reports activity, not occupancy: as long as one row is
@@ -576,7 +718,7 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
             empty ? null : h('span', { className: 'rsf-count' }, String(rows.length)),
           ),
           empty ? null : h('ul', { className: 'rsf-list' },
-            rows.map(row => h('li', { key: row.id },
+            rows.map(row => h('li', { key: row.id, className: 'rsf-item' },
               h('button', {
                 type: 'button',
                 className: 'rsf-row',
@@ -586,6 +728,18 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
                 h('span', { className: 'rsf-row-title' }, row.title),
                 h('span', { className: 'rsf-row-state rsf-' + row.state.tone }, row.state.text),
               ),
+              h('button', {
+                type: 'button',
+                className: 'rsf-pin',
+                'aria-pressed': row.pinned ? 'true' : 'false',
+                'aria-label': (row.pinned ? t('unpin') : t('pin')) + ' — ' + row.title,
+                title: (row.pinned ? t('unpin') : t('pin')) + ' — ' + row.title,
+                onClick: (e) => {
+                  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                  if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                  togglePin(row.id);
+                },
+              }, h(PinIcon)),
             )),
           ),
         ),

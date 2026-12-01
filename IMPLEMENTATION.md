@@ -12,20 +12,24 @@ Session Controller（官方，事件驱动）
   └─ useSessionStatus ─→ 运行状态：Map<id, { running, pendingInteraction, completionUnread }>
                                    │
                                    ▼
-                     rows = 过滤(blank / subagent 行) → 保留(running 或运行中子智能体或 pending 或完成未读 或本地提醒)
+                     rows = 过滤(blank / subagent 行) → 保留(running / 子智能体 / pending / 完成未读 / 本地未读提醒 / 本地 pin)
                                    │              → 按 updatedAt 降序
                                    ▼
                      .rsf-dock（sidebar.footer.action 里的正常流元素）
-                                   │ 点击行
+                                   │ 点击行 / 点 pin
                                    ▼
-                     uiWorkspace.openSession(id) → replaceMain(reveal)
+                     uiWorkspace.openSession(id) / togglePin(id)
 
 localStorage「running-sessions-float:unread」
   ← 写入：状态快照报告 completionUnread
   → 读出：刷新后补上那行「已完成」（清除条件见「为什么在本地记完成未读」）
+
+localStorage「running-sessions-float:pinned」
+  ← 写入：用户点 pin/unpin
+  → 读出：刷新后保留被 pin 的空闲会话（清理见「为什么 pin 是坞内本地状态」）
 ```
 
-坞里没有第三份数据：运行时事实仍只来自两个官方 Hook。`completionUnread` 是个例外 —— 它是浏览器内存里的一个 `Set`，页面刷新就重建，所以坞把**自己看到过**的完成提醒记在本机，避免刷新后整行消失（见下文）。
+坞里没有第三份运行时事实源：running/pending/completionUnread 仍只来自两个官方 Hook。两份 localStorage 缓存是例外，但都只是本地提醒/意图：`unread` 补上刷新后丢失的完成未读提醒，`pinned` 记录用户想留在坞里的会话；它们不伪造 running/pending/done，也不写回 Host。
 
 ## 为什么不要 Host 半边
 
@@ -76,7 +80,7 @@ if (!summary || summary.blank === true || summary.origin === 'subagent') continu
 - **空白会话**：`blank` 是「新建但还没发消息」的占位会话，没有「进行中」的意义；放进来会让每次新建都多一行没内容的条目。
 - **subagent 会话行**：`origin === 'subagent'` 的子会话的标题是子代理自己的标签。把它们列出来，一个任务会在坞里裂成多行，反而看不出「主会话在跑」。想看子代理进度，进主会话看。子会话的活动并不因此丢掉 —— 父会话那边会多一行「子智能体运行中」（见下一段）。
 
-保留条件是 `running`、`pending`、`completionUnread` 与「本地提醒」的**并集**：
+保留条件是 `running`、`pending`、`completionUnread`、本地未读提醒与本地 pin 的**并集**：
 
 ```js
 const running = status && status.running !== undefined ? status.running === true : summary.running === true;
@@ -84,7 +88,8 @@ const childRunning = runningChildCount(list, id, statuses) > 0;
 const pending = status ? status.pendingInteraction : undefined;
 const done = status ? status.completionUnread === true : false;
 const rememberedHere = !done && !inMainView(summary) && rememberedUnread.has(id);
-if (!running && !childRunning && !pending && !done && !rememberedHere) continue;
+const isPinned = pinnedSet.has(id);
+if (!running && !childRunning && !pending && !done && !rememberedHere && !isPinned) continue;
 ```
 
 `status.running` 是事件驱动的最新值；快照里还没有这个 id 时（刚创建、还没收到状态），退回列表快照的 `summary.running`。两者都不确定时不列 —— 宁可少一行，不要留一行假「运行中」。
@@ -129,15 +134,27 @@ else if ((previous === true || previous === void 0 && beforeBaseline) && !this.i
 
 代价（已写进 README 的已知边界）：提醒按浏览器存、不跟账号同步；在另一个页签里打开过该会话，本页那行不会自动消失；唯一的清除方式仍是「在本页打开一次」或它重新跑起来。
 
+## 为什么 pin 是坞内本地状态
+
+pin 解决的是另一个问题：有些会话既不在跑、也没有未读完成，但用户想让它留在坞里方便回来。它和「完成未读」不同 —— 不是上游事实丢失后的补救，而是用户主动表达的本地意图。
+
+- **只存 id**：`localStorage['running-sessions-float:pinned'] = ["<sessionId>", ...]`。不存标题/内容，不写 Host，不覆盖 Hook 事实。
+- **只影响可见性，不伪造状态**：被 pin 的空闲会话显示 muted「已固定」、`live: false`；会话 running/pending/completionUnread 时按真实状态显示，pin 只是「空闲时也留着」。
+- **不让坞头撒谎**：坞头脉冲看 `rows.some(row => row.live)`，pinned-idle 不是 live，所以不会脉冲。
+- **清理时机**：用户点 pin 按钮切换并立即持久化；`list.phase === 'ready'` 后，如果被 pin 的 id 已不在目录里或变成 blank，就清掉它。未 ready 时不清，避免首次加载误删。
+- **降级**：localStorage 不可用/损坏时读写吞异常，pin 退化为当前页有效；不抛、不产生幽灵行。
+
+代价：不跨浏览器/设备同步，不是 DSH 全局 pin，也不影响官方侧栏。它是坞内的便捷固定，不是会话元数据。
+
 ## 为什么把「完成未读」也收进来
 
 早先版本只用 running / pending 两个条件，会话一跑完就从坞里消失 —— 那正是需求里说的「已经运行结束但未读的没有显示」。补这一行的取舍：
 
 - **它是同一个 Hook 的第三个字段**，不新增数据源、不轮询，因此不违反「坞是聚合视图，不是第二份真相」的约束。
 - **措辞抄官方**：官方会话行把 `completed` 显示成「已完成」（`status.completed`），坞用同一个词、同一层含义，避免用户在两处看到两种说法。
-- **优先级排在最后**：待处理 > 运行中 > 已完成。一个刚跑完又被追问的会话应当先说「等待回答」，而不是「已完成」。
-- **配色降级**：运行中是 success 绿、待处理是 warn 橙，已完成用次级文字色 `--dsw-alias-label-tertiary` —— 它是提醒，不是告警，不该抢走待处理的注意力。
-- **头部状态点跟着降级**：只要还有 running / pending 的行，坞头绿点继续脉冲；只剩「已完成」提醒时换成 6px 静止圆点（`rsf-settled`）。否则最后一个任务跑完时，坞头还在脉冲，等于在撒谎。尺寸保持 6px 是为了切换时坞头高度不跳。
+- **优先级排在已固定之前**：待处理 > 运行中 > 子智能体运行中 > 已完成 > 已固定。一个刚跑完又被追问的会话应当先说「等待回答」，而不是「已完成」；被 pin 的会话如果有真实状态，真实状态优先。
+- **配色降级**：运行中是 success 绿、待处理是 warn 橙，已完成用次级文字色 `--dsw-alias-label-tertiary`，已固定也用 muted 次级色 —— 它们是提醒/意图，不是告警，不该抢走待处理的注意力。
+- **头部状态点跟着降级**：只要还有 running / pending / 子智能体运行中的行，坞头绿点继续脉冲；只剩「已完成」/「已固定」这类非 live 行时换成 6px 静止圆点（`rsf-settled`）。否则坞头还在脉冲，等于在撒谎。尺寸保持 6px 是为了切换时坞头高度不跳。
 - **固定座位不变**：全部清空后仍回落到「暂无进行中」细行，不新增空态分支。
 
 ## 排序
@@ -176,7 +193,7 @@ return { text: t('answer'), tone: 'warn' };
 ## locale 两层
 
 - `locale/en.json` / `locale/zh.json` 的 `meta` 只服务**插件页**：列表里的标题与描述。
-- 坞里的界面文案在 `client.js` 的 `DICTS`（en / zh 各 9 个 key，含 `subagent`），通过 `locale.register('local.runningSessions', DICTS)` 注册；组件用 `locale.subscribe` 订阅语言切换，`locale.bind(NS)` 取翻译。
+- 坞里的界面文案在 `client.js` 的 `DICTS`（en / zh 各 12 个 key，含 `subagent`、`pinned`、`pin`、`unpin`），通过 `locale.register('local.runningSessions', DICTS)` 注册；组件用 `locale.subscribe` 订阅语言切换，`locale.bind(NS)` 取翻译。
 - locale 服务不存在时，`useTranslator` 退回内置 `DICTS.zh`。这就是「locale 服务缺失时界面是中文」的来源，不是漏翻译。
 
 把界面文案放进 `client.js` 而不是 `locale/*.json`，是因为后者由 Host 侧插件清单读取，只承载 meta；运行时字典走 Client locale 服务。加语言要同时改 `DICTS` 并重新装。
@@ -253,27 +270,23 @@ openSession: sessionId => {
 
 ## 测试策略
 
-`test/smoke.mjs` 不引依赖：用 Node `vm` 执行 `client.js`，用一个最小的 hook 运行时（支持 `useState` / `useEffect`：每次 `render()` 是一次「页面加载」，effect 在渲染后跑、状态变了一次再重渲染）渲染成普通对象树，断言：
+`test/smoke.mjs` 不引依赖：用 Node `vm` 执行 `client.js`，用一个最小的 hook 运行时（支持 `useState` / `useEffect` / `useMemo` / `useCallback`：每次 `render()` 是一次「页面加载」，effect 在渲染后跑、状态变了一次再重渲染）渲染成普通对象树，断言：
 
 - 过滤：blank / subagent / 空闲不进坞；
 - 排序：按 `updatedAt` 降序；
-- 文案：等待审批 / 计划待审 / 等待回答 / 运行中 / 子智能体运行中 / 已完成；
-- 父子会话（2026-11-20 的回归）：父会话有 running 的子会话时显示 live 的「子智能体运行中」行、点它打开父会话；子会话状态说已停 / 投影缺席 / blank 父会话时不列；子会话状态覆盖目录里过期的 `running` 标记。变异验证：把保留条件里的 `childRunning` 去掉 → 11 项 FAIL（含 3 条专门的父子断言），已实测；
+- 状态文案：等待审批 / 计划待审 / 等待回答 / 运行中 / 子智能体运行中 / 已完成 / 已固定；
+- 父子会话（2026-11-20 回归）：父会话有 running 的子会话时显示 live 的「子智能体运行中」行、点它打开父会话；子会话状态说已停 / 投影缺席 / blank 父会话时不列；子会话状态覆盖目录里过期的 `running` 标记；
 - 完成未读：只带 `completionUnread` 的会话进坞、排在其 `updatedAt` 位置、点它也能转发 id、行尾灰字配色只用主题 token；
-- 头部状态点：有 running / pending 时是 `rsf-pulse`，只剩「已完成」时是 `rsf-pulse rsf-settled`（含窄栏圆片）；
+- 头部状态点：有 running / pending 时是 `rsf-pulse`，只剩非 live 行时是 `rsf-pulse rsf-settled`（含窄栏圆片）；
 - 计数徽标、空态类名与文案、空态无计数；
 - 点击把 id 转发给 `openSession`；
-- **本地提醒缓存**（2026-10-30 刷新丢未读的回归）：看到 `completionUnread` 即写入 `running-sessions-float:unread`；预置缓存后「刷新」仍渲染那行「已完成」（含窄栏圆片、与活跃行一起按 `updatedAt` 排）；点它仍转发 id；会话进主视图 / 重新运行 / 从 ready 目录里消失时清除；目录仍是 `pending` 时不误删；缓存损坏时退化为空态。变异验证：把「读缓存」断掉 → 5 项 FAIL，把「清除条件」断掉 → 2 项 FAIL（均已实测）；
-- **注入面本身可用**（这条是补漏）：直接调用 `spec.inject().openSession`，验证它经 `uiWorkspace` 真能跳转、`apply` 时没有缓存服务、晚到的 `uiWorkspace` 补挂后仍然有效、服务缺失时不抛异常。此前所有点击断言都是把 `openSession` 作为 prop 直接传给组件，绕过了插件自己的包装函数，于是「`apply` 时缓存到 `undefined`」这个 bug 能带着 38 项全绿溜过去；探针改成走注入面后再把旧实现改回去，会看到 2 项 FAIL（已实测）；
-- 没有 locale 服务时回落中文；
-- 没有 `openSession` 时点击不抛异常；
-- en 字典确实注册；
-- 窄栏（`wide: false`）渲染圆片而不是列表，`aria-label` 带计数，空态无计数；
-- CSS 里没有 `position: fixed`，且选择器指向 `data-slot="sidebar.footer.action"`（防止有人把坞改回浮层）；
-- 挂载时把底部动作行改成可换行（`flexWrap` / `alignItems`；即使锚点是该行唯一元素子元素也照改），卸载时还原为空串。
+- **本地提醒缓存**（2026-10-30 刷新丢未读回归）：看到 `completionUnread` 即写入 `running-sessions-float:unread`；预置缓存后刷新仍渲染「已完成」；会话进主视图 / 重新运行 / 从 ready 目录里消失时清除；目录仍是 `pending` 时不误删；缓存损坏时退化为空态；
+- **pin**：空闲被 pin 的会话保留为 muted「已固定」且不脉冲坞头；pin 按钮 `aria-pressed`/label 正确；pin 住的活跃会话仍显示真实 live 状态；toggle pin/unpin 持久化；点击行仍打开会话；刷新后保留；`ready` 后清理消失/blank 的 pin；损坏 pin 缓存退化；窄栏计数包含 pinned 空闲会话；
+- **注入面本身可用**：直接调用 `spec.inject().openSession`，验证它经 `uiWorkspace` 真能跳转、`apply` 时没有缓存服务、晚到的 `uiWorkspace` 补挂后仍然有效、服务缺失时不抛异常；
+- locale 回落、无 `openSession` 不抛、en 字典注册、窄栏圆片、CSS 无 `position: fixed`、底部动作行 `flex-wrap: wrap` 挂载/卸载。
 
 另有 8 项包契约，防止 manifest / patch / 槽位漂移：client id 与包名一致、注册在
 `sidebar.footer.action`、`order < 0`（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、
 zh / en 键集合相同、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。
 
-51 + 8 = 59 项。样式、布局、遮挡、悬停提示、主题色这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。
+62 + 8 = 70 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。
