@@ -51,7 +51,7 @@
       ],
       "tests": ["test/smoke.mjs"],
       "importantPaths": [
-        "client.js (798 lines: DICTS/reminder cache/pin storage/runningChildCount/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/RunningSessionsDock/apply)",
+        "client.js (800 lines: DICTS/reminder cache/pin storage/runningChildCount/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/RunningSessionsDock/apply)",
         "index.js (8 lines: empty apply)",
         "package.json",
         "cordis.patch.yml"
@@ -74,13 +74,13 @@
     {
       "name": "test",
       "path": "test/",
-      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 62 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin）",
+      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 64 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin）",
       "language": "JavaScript (ESM, node:test-free, zero dependency)",
       "entry": ["test/smoke.mjs"],
-      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 70 checks)"],
+      "interfaces": ["CLI: node test/smoke.mjs (exit 0 = ALL PASS, 72 checks)"],
       "config": [],
       "tests": ["test/smoke.mjs"],
-      "importantPaths": ["test/smoke.mjs (597 lines)"],
+      "importantPaths": ["test/smoke.mjs (601 lines)"],
       "doc": "AGENTS.md#验证规范 (no dedicated module doc by design)",
       "scannedFiles": ["test/smoke.mjs"],
       "pathOnlyFiles": [],

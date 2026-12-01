@@ -29,6 +29,7 @@
 | 2026-11-20 | 发布 `0.4.0`：把 10-30 的刷新未读提醒缓存与 11-20 的子智能体识别一起提交；`package.json` 版本、README 钉版本示例与验证输出三处同步，打附注 tag `0.4`，推送 origin 的 main 与 tag。 |
 | 2026-11-20 | **修复「父会话在跑却检测不到」**：用户报 `session-b888c6c6-…`（「梳理进度」）在官方侧栏转圈显示「1 个子智能体运行中」，坞里却没有它。查浏览器内的实时 Hook 快照确认：父会话自身 `running: false` / `completionUnread: false`，活动全部在 `projectionsBySession[父].values.subagentCatalog` 的子会话上（子 id `b7b8b072-…`，`status.running: true`）；官方工作区行用 `runningChildCount` 给父行画转圈点，而坞只看父的 `running` 且把子行按 `origin === 'subagent'` 过滤，于是整条任务消失。照抄官方算法加 `runningChildCount`，父会话有 running 子会话时显示 live 的「子智能体运行中」（新 key `subagent`，zh/en 各 9 个 key）。`client.js` 601 → 644 行；smoke 53 → 59 项（6 条父子回归断言）。同步 README、IMPLEMENTATION、本文件。随 `0.4.0` 发版（与 10-30 那批未提交的提醒缓存改动同批提交）。 |
 | 2026-12-01 | **增加 pin 固定会话功能**：坞里每行加 pin 按钮，可把会话固定在坞中；被 pin 的空闲会话仍保留，显示 muted「已固定」，但不伪造 running/pending/done，也不让坞头脉冲。pin 只存在浏览器 `localStorage['running-sessions-float:pinned']`（字符串 id 数组），`list.phase === 'ready'` 后清掉目录里已消失或 blank 的 id。新增 DICTS key `pinned` / `pin` / `unpin`（en/zh 各 12 个 key）。`client.js` 644 → 798 行；smoke 59 → 70 项（62 行为 + 8 契约）。同步 README、IMPLEMENTATION、本文件。 |
+| 2026-12-01 | **pin 图标改为两色**：未固定用次级文字色（`--dsw-alias-label-tertiary`），悬停转主文字色，已固定转成功色（`--dsw-alias-state-success-primary`，绿色）；原先激活态用的是 `--dsw-alias-brand-primary`（品牌色，偏蓝）与「绿色」不符。CSS 从 `.rsf-pin[aria-pressed="true"]{color:brand-primary}` 改为绿，并加 `.rsf-pin:hover:not([aria-pressed="true"])` 让绿色不被 hover 覆盖；smoke 加 1 条 pin 两色断言，64 + 8 = 72 项。`client.js` 798 → 800 行。 |
 | 2026-12-01 | 替换 README 预览截图为 pin 功能上线后的实拍（坞头「进行中 2」，一行「已完成」一行「运行中」，每行右侧可见 pin 按钮，下面是「用量统计」）；同步 README 图注与「相关文件」表。 |
 
 ## 项目是什么
@@ -50,7 +51,7 @@
 | 目的 | 命令 |
 |---|---|
 | 语法自检（两半） | `node --check index.js && node --check client.js` |
-| 冒烟 + 包契约（70 项，先跑这个） | `node test/smoke.mjs` |
+| 冒烟 + 包契约（72 项，先跑这个） | `node test/smoke.mjs` |
 | 校验 manifest | `node -e 'const p=require("./package.json");console.log(p.name,p.version,p.dsh)'` |
 | 校验 patch | `python3 -c "import yaml;print(yaml.safe_load(open('cordis.patch.yml')))"` |
 | 装进 profile（宿主 shell） | `dsh plugin --profile web add "link:$(pwd)"`（在仓库根执行；也可 `dsh plugin --profile web add github:dongasai/running-sessions-float`） |
@@ -91,20 +92,20 @@ graph TD
 | 模块 | 路径 | 职责 | 入口 | 文档 |
 |---|---|---|---|---|
 | 插件包 | `.`（仓库根） | 可安装单元：Host 空、浏览器半边注册坞 | `index.js` / `client.js` | 本文件「对外接口」「数据模型」 |
-| 测试 | `test/` | 组件行为 + manifest / patch / 槽位 / 字典契约（70 项） | `test/smoke.mjs` | 本文件「验证规范」、README「怎么验证」 |
+| 测试 | `test/` | 组件行为 + manifest / patch / 槽位 / 字典契约（72 项） | `test/smoke.mjs` | 本文件「验证规范」、README「怎么验证」 |
 
 模块只有这两个：仓库根本身就是包，不再有「文档编排层 + 子包」两层。
 
 ## 文件地图
 
 ```text
-client.js        浏览器半边（798 行）：DICTS / 提醒缓存 / pin 存储 / runningChildCount / promoteFooterContainer / CSS / useTranslator / pendingLabel / PinIcon / RunningSessionsDock / apply
+client.js        浏览器半边（800 行）：DICTS / 提醒缓存 / pin 存储 / runningChildCount / promoteFooterContainer / CSS / useTranslator / pendingLabel / PinIcon / RunningSessionsDock / apply
 index.js         Host 半边：8 行，空 apply()
 cordis.patch.yml insert id=running-sessions-float → @dongasai/running-sessions-float
 package.json     dsh.bundle.patch + dsh.client { platform: web, immediately: true, inject: [session UI] }
 locale/*.json    只有 meta.title / meta.description（插件页）
 image/1.png      README 顶部的预览截图（文档资产，不进 npm files）
-test/smoke.mjs   vm + 最小 hook 运行时渲染 + 包契约，70 项
+test/smoke.mjs   vm + 最小 hook 运行时渲染 + 包契约，72 项
 .agents/index.json 扫描状态：模块清单 / 覆盖率 / 缺口 / 续扫入口
 README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 ```
@@ -201,7 +202,7 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 | `package.json` | `exports["."] = ./index.js`、`exports["./client"] = ./client.js`；`dsh.bundle.patch` 指 patch，`dsh.client` 声明 web + 启动即加载 + 依赖 session UI 包 |
 | `cordis.patch.yml` | `insert` 一行：id `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | Host 半边，导出空 `apply()`（8 行），只给 bundle 一个挂载入口 |
-| `client.js` | 浏览器半边（798 行）：`DICTS` / 提醒缓存 / pin 存储 / `runningChildCount` / `promoteFooterContainer` / `CSS` / `useTranslator` / `pendingLabel` / `PinIcon` / `RunningSessionsDock` / `apply` |
+| `client.js` | 浏览器半边（800 行）：`DICTS` / 提醒缓存 / pin 存储 / `runningChildCount` / `promoteFooterContainer` / `CSS` / `useTranslator` / `pendingLabel` / `PinIcon` / `RunningSessionsDock` / `apply` |
 
 加载路径：`dsh.client.immediately: true` → 启动即加载，不等面板打开；`inject` 里的
 `@deepseek-ai/dsh-client-ui-session` 先激活，`useSessions` / `useSessionStatus` 才在渲染前就位。
@@ -262,12 +263,12 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 ```bash
 node --check client.js
 node --check index.js
-node test/smoke.mjs   # 70 项，必须 ALL PASS
+node test/smoke.mjs   # 72 项，必须 ALL PASS
 ```
 
-`test/smoke.mjs` 用 `vm` 加载本包的 `client.js`、最小 hook 运行时（`useState` / `useEffect` / `useMemo` / `useCallback`；每次 `render()` 是一次页面加载）渲染，62 项行为断言 + 8 项包契约 = 70 项：
+`test/smoke.mjs` 用 `vm` 加载本包的 `client.js`、最小 hook 运行时（`useState` / `useEffect` / `useMemo` / `useCallback`；每次 `render()` 是一次页面加载）渲染，64 项行为断言 + 8 项包契约 = 72 项：
 
-- 行为：过滤 / 排序 / 状态（运行中、子智能体运行中、等待审批、计划待审、等待回答、已完成、已固定）/ 父子会话回归 / 计数 / 点击转发（含「已完成」行）/ **inject face 的 `openSession` 真能跳转、apply 时不缓存服务、晚到的 `uiWorkspace` 仍可用、缺失时不抛** / 坞头状态点（活跃脉冲 / 只剩非 live 时静止 / 空态）/ 空态 / locale 回落 / 无 openSession / en 字典注册 / 窄栏圆片与计数与静止点 / CSS 无 `position: fixed` / 「已完成」配色只用主题 token / 挂载时给底部动作行加 `flex-wrap: wrap`（锚点是该行唯一子元素时也生效）、卸载时还原 / **提醒缓存**（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）/ **pin**（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）。
+- 行为：过滤 / 排序 / 状态（运行中、子智能体运行中、等待审批、计划待审、等待回答、已完成、已固定）/ 父子会话回归 / 计数 / 点击转发（含「已完成」行）/ **inject face 的 `openSession` 真能跳转、apply 时不缓存服务、晚到的 `uiWorkspace` 仍可用、缺失时不抛** / 坞头状态点（活跃脉冲 / 只剩非 live 时静止 / 空态）/ 空态 / locale 回落 / 无 openSession / en 字典注册 / 窄栏圆片与计数与静止点 / CSS 无 `position: fixed` / 「已完成」配色只用主题 token / pin 两色（未固定灰、已固定绿、按下不是 brand-primary） / 挂载时给底部动作行加 `flex-wrap: wrap`（锚点是该行唯一子元素时也生效）、卸载时还原 / **提醒缓存**（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）/ **pin**（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）。
 - 包契约：client id 与包名一致、注册在 `sidebar.footer.action`、`order < 0`、patch 行指向本包、`files` 含运行文件、zh/en 键集合相同、每个 `t()` 键两本都有、只 require react。
 
 命令行证明不了的部分（位置、遮挡、主题、悬停、语言切换、pin 按钮悬停显隐）照 README 的浏览器打勾清单人工核；

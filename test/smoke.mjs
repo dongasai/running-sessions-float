@@ -430,6 +430,10 @@ check('dock CSS is in normal flow, not a fixed overlay',
   !/position:\s*fixed/.test(css) && css.includes('data-slot="sidebar.footer.action"'));
 check('finished-unread styling stays on theme tokens',
   /\.rsf-row-state\.rsf-done(?:\s*,\s*\.rsf-row-state\.rsf-muted)?\s*\{\s*color:\s*var\(--dsw-alias-label-tertiary\)/.test(css));
+check('pin goes muted when idle and green when pressed',
+  /\.rsf-pin\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/.test(css) &&
+  /\.rsf-pin\[aria-pressed="true"\]\s*\{\s*color:\s*var\(--dsw-alias-state-success-primary\)/.test(css) &&
+  !/\.rsf-pin\[aria-pressed="true"\]\s*\{\s*color:\s*var\(--dsw-alias-brand-primary\)/.test(css));
 
 // The reminder cache. The framework's `completionUnread` is per-page memory, so
 // a completion observed before a refresh is gone afterwards; the dock keeps its

@@ -490,10 +490,12 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
 }
 .rsf-pin:hover {
   background: var(--dsw-alias-bg-layer-2);
+}
+.rsf-pin:hover:not([aria-pressed="true"]) {
   color: var(--dsw-alias-label-primary);
 }
 .rsf-pin[aria-pressed="true"] {
-  color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-state-success-primary);
 }
 `;
     /**

@@ -218,8 +218,8 @@ target: @dongasai/running-sessions-float
 逐块说明：
 
 - **坞头**：状态点 + 标题 + 计数。只要还有会话在跑、有子智能体在跑或在等你处理，绿点就脉冲（1.8s 循环）；只剩「已完成」/「已固定」这类非 live 行时换成 6px 静止成功色圆点；空态灰点静止。
-- **行**：整行是一个按钮。标题单行省略，状态文字不换行、右对齐；右侧有 pin 按钮，可把会话固定在坞里或取消固定。
-- **状态色**：运行中用 `--dsw-alias-state-success-primary`；待处理用 `--dsw-alias-state-warn-primary`；已完成用次级文字色 `--dsw-alias-label-tertiary`（它是提醒，不是告警，不抢眼）；其余文字 / 边框 / 背景都走主题 token，明暗主题都跟随。
+- **行**：整行是一个按钮。标题单行省略，状态文字不换行、右对齐；右侧有 pin 按钮，可把会话固定在坞里或取消固定。pin 图标两种颜色：未固定是次级文字色（灰），悬停时转主文字色，已固定转成功色（绿）并常显；未固定的按钮平时透明，悬停 / 聚焦或已固定时才出现。
+- **状态色**：运行中用 `--dsw-alias-state-success-primary`；待处理用 `--dsw-alias-state-warn-primary`；已完成用次级文字色 `--dsw-alias-label-tertiary`（它是提醒，不是告警，不抢眼）；pin 激活态也用 `--dsw-alias-state-success-primary`；其余文字 / 边框 / 背景都走主题 token，明暗主题都跟随。
 - **空态**：不画边框、背景透明，收成 `padding: 2px 6px` 的一行 11px 次级色文字。
 - **位置**：挂在 `sidebar.footer.action` 槽位，`order: -10`，排在所有官方底部动作之前；`width: 100%`，高度由内容决定，最高 `min(28vh, 200px)`。它占真实布局：坞变高时上方会话列表相应变矮，而不是被盖住。
 - **独占一行**：宿主把这一行排成**不换行**的 `flex-direction: row`，而这条生态里的底部入口（用量统计 / 会话管理 / 搜索）都写着 `flex: 0 0 100%`，意思都是「我要占满一整行」。不换行时第一个就把别人挤出可视区。坞挂载时给那一行加 `flex-wrap: wrap`（`promoteFooterContainer`，另有一条等价 `:has()` 规则管首帧），于是每个入口各占一行、都在坞下面。
@@ -279,7 +279,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ package.json                        # name / version / exports / files / dsh.bundle + dsh.client
 ├─ cordis.patch.yml                    # insert 一行插件入口
 ├─ index.js                            # Host 半边：export function apply() {}（8 行）
-├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（798 行）
+├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（800 行）
 ├─ locale/en.json                      # 插件页元数据（meta.title / meta.description）
 ├─ locale/zh.json                      # 同上，中文
 ├─ icon.svg                            # 插件图标
@@ -287,7 +287,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ README.md
 ├─ IMPLEMENTATION.md
 ├─ AGENTS.md
-├─ test/smoke.mjs                      ← 无 DOM 冒烟 + 包契约（70 项）
+├─ test/smoke.mjs                      ← 无 DOM 冒烟 + 包契约（72 项）
 └─ .agents/index.json                  ← 架构扫描状态：模块清单 / 覆盖率 / 缺口
 ```
 
@@ -298,11 +298,11 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | `package.json` | 32 | 包声明：`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 web 平台、启动即加载、依赖 session UI 包 |
 | `cordis.patch.yml` | 3 | `insert` 一行 `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | 8 | Host 半边，空 `apply()`；不提供服务、不注册工具、不挂路由 |
-| `client.js` | 798 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
+| `client.js` | 800 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
 | `locale/*.json` | 6 × 2 | 只给插件页的标题 / 描述；界面文案在 `client.js` 的 `DICTS` 里 |
 | `icon.svg` | 11 | 插件图标 |
 | `AGENTS.md` | — | 给 agent 的命令、硬约束与改动连带项 |
-| `test/smoke.mjs` | 597 | 无 DOM 组件冒烟 + 包契约（70 项） |
+| `test/smoke.mjs` | 601 | 无 DOM 组件冒烟 + 包契约（72 项） |
 
 ### 两侧注入
 
@@ -381,12 +381,12 @@ console.log(pkg.dsh.bundle.patch, pkg.dsh.client.inject);
 # 预期：@dongasai/running-sessions-float 0.5.0
 #       ./cordis.patch.yml [ '@deepseek-ai/dsh-client-ui-session' ]
 
-# 3) 组件行为 + 包契约（无 DOM，70 项）
+# 3) 组件行为 + 包契约（无 DOM，72 项）
 node test/smoke.mjs
-# 预期：70 行 PASS + ALL PASS
+# 预期：72 行 PASS + ALL PASS
 ```
 
-`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` / `useMemo` / `useCallback` 的最小 hook 运行时）渲染组件，覆盖 **62 项行为**：过滤（blank / subagent / 空闲）、排序、七种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成 / 已固定）、子智能体父子会话、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩非 live 时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩非 live 时静止）、CSS 里没有 `position: fixed`、「已完成」配色只用主题 token、挂载时把底部动作行改成可换行、卸载时还原、本地提醒缓存（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）、pin（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。62 + 8 = 70，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
+`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` / `useMemo` / `useCallback` 的最小 hook 运行时）渲染组件，覆盖 **64 项行为**：过滤（blank / subagent / 空闲）、排序、七种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成 / 已固定）、子智能体父子会话、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩非 live 时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩非 live 时静止）、CSS 里没有 `position: fixed`、「已完成」配色只用主题 token、pin 两色（未固定灰 / 已固定绿）、挂载时把底部动作行改成可换行、卸载时还原、本地提醒缓存（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）、pin（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。64 + 8 = 72，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
 
 ### 只能在浏览器里看的（逐条打勾）
 
@@ -413,7 +413,7 @@ node test/smoke.mjs
 - [ ] 点那行「已完成」进去看，再回来：该行消失，计数 -1；再刷新也不会冒出来。
 - [ ] 任何一行（运行中 / 子智能体运行中 / 待处理 / 已完成）点下去都能切到对应会话 —— 各状态走的是同一个点击路径。
 - [ ] 窄栏（56px）时只剩「已完成」会话：圆片里仍是计数，圆点静止、不脉冲。
-- [ ] 点行尾 pin 按钮：空闲会话变成灰字「已固定」并留在坞里，坞头不脉冲；再次点击取消固定后，若它不满足其它保留条件则从坞里消失。
+- [ ] 点行尾 pin 按钮：空闲会话变成灰字「已固定」并留在坞里、pin 图标变绿，坞头不脉冲；再次点击取消固定后图标转灰，若它不满足其它保留条件则从坞里消失。
 - [ ] 刷新页面：被 pin 的空闲会话仍在；被 pin 的会话重新运行时显示真实运行状态，停止后恢复「已固定」（若无完成未读）。
 
 ## 已知边界
@@ -449,4 +449,4 @@ node test/smoke.mjs
 | [package.json](package.json) | 包声明：bundle patch + client 声明 |
 | [cordis.patch.yml](cordis.patch.yml) | 装配行 |
 | [image/1.png](image/1.png) | README 顶部的预览截图：坞头「进行中 2」，一行「已完成」一行「运行中」，每行右侧可见 pin 按钮，下面是「用量统计」 |
-| [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（70 项） |
+| [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（72 项） |

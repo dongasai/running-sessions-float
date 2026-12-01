@@ -69,7 +69,7 @@ export function apply() {}
 | 窄栏圆片 | `36px × 36px` | 与同槽位官方 Cordis 动作的 36px 对齐 |
 | 顺序 | `order: -10` | 官方底部动作都用默认 0；负值让坞排到槽位内容区顶部，官方入口在它下面 |
 
-这些值都在 `client.js` 的 `CSS` 常量里（第 191–365 行），没有读任何布局变量。官方改侧栏内边距 / 底部结构时，这里要跟着看。
+这些值都在 `client.js` 的 `CSS` 常量里（第 284–500 行），没有读任何布局变量。官方改侧栏内边距 / 底部结构时，这里要跟着看。
 
 ## 过滤规则
 
@@ -281,7 +281,7 @@ openSession: sessionId => {
 - 计数徽标、空态类名与文案、空态无计数；
 - 点击把 id 转发给 `openSession`；
 - **本地提醒缓存**（2026-10-30 刷新丢未读回归）：看到 `completionUnread` 即写入 `running-sessions-float:unread`；预置缓存后刷新仍渲染「已完成」；会话进主视图 / 重新运行 / 从 ready 目录里消失时清除；目录仍是 `pending` 时不误删；缓存损坏时退化为空态；
-- **pin**：空闲被 pin 的会话保留为 muted「已固定」且不脉冲坞头；pin 按钮 `aria-pressed`/label 正确；pin 住的活跃会话仍显示真实 live 状态；toggle pin/unpin 持久化；点击行仍打开会话；刷新后保留；`ready` 后清理消失/blank 的 pin；损坏 pin 缓存退化；窄栏计数包含 pinned 空闲会话；
+- **pin**：空闲被 pin 的会话保留为 muted「已固定」且不脉冲坞头；pin 两色（未固定灰、已固定绿、按下不是 brand-primary）只走主题 token；pin 按钮 `aria-pressed`/label 正确；pin 住的活跃会话仍显示真实 live 状态；toggle pin/unpin 持久化；点击行仍打开会话；刷新后保留；`ready` 后清理消失/blank 的 pin；损坏 pin 缓存退化；窄栏计数包含 pinned 空闲会话；
 - **注入面本身可用**：直接调用 `spec.inject().openSession`，验证它经 `uiWorkspace` 真能跳转、`apply` 时没有缓存服务、晚到的 `uiWorkspace` 补挂后仍然有效、服务缺失时不抛异常；
 - locale 回落、无 `openSession` 不抛、en 字典注册、窄栏圆片、CSS 无 `position: fixed`、底部动作行 `flex-wrap: wrap` 挂载/卸载。
 
@@ -289,4 +289,4 @@ openSession: sessionId => {
 `sidebar.footer.action`、`order < 0`（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、
 zh / en 键集合相同、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。
 
-62 + 8 = 70 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。
+64 + 8 = 72 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测。
