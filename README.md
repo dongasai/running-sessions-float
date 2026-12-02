@@ -76,7 +76,7 @@ dsh plugin --profile web add github:dongasai/running-sessions-float#0.4
 
 - `--profile` **必填**（不写直接报 `required option '--profile <name> not specified'`）。
 - **必须带 `git+` 或 `github:` 前缀**。`git@github.com:owner/repo.git` 这种 scp 写法不会被认成 git spec，pnpm 会把它当路径，装出一条指向不存在目录的 `link:` 死链。
-- **钉版本**：URL 后加 `#`（上面第三条就是钉 `0.4`），tag / 分支 / commit 都行。当前最新 tag 是 `0.6`（对应 `0.6.0`，加入坞头「显示工作区名字」开关）；`0.5` 是 pin 固定会话，`0.4` 含刷新后保留未读提醒与「子智能体运行中」识别。不带 `#` 则跟 `main` 走，每次装到的都可能是新代码。`0.3` 可用但不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局（`0.1` 还是旧包名 `@local/running-sessions-float`），钉它们装不出当前这套，只能走「克隆 + checkout」。
+- **钉版本**：URL 后加 `#`（上面第三条就是钉 `0.4`），tag / 分支 / commit 都行。当前最新 tag 是 `0.7`（对应 `0.7.0`，坞头「显示工作区名字」开关改成 16px 滑动开关）；`0.6` 加入了这个开关（18px 圆角芯片样式），`0.5` 是 pin 固定会话，`0.4` 含刷新后保留未读提醒与「子智能体运行中」识别。不带 `#` 则跟 `main` 走，每次装到的都可能是新代码。`0.3` 可用但不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局（`0.1` 还是旧包名 `@local/running-sessions-float`），钉它们装不出当前这套，只能走「克隆 + checkout」。
 - pnpm 默认会拦 `prepare` 等依赖构建脚本；本包**没有任何构建步骤**（`client.js` 是手写的浏览器 bundle，由 Host 直接读盘发出），不会遇到。
 
 **本机实测（0.3，临时 `DSH_HOME`）**：`github:dongasai/running-sessions-float#0.3` 装完依赖名是 `@dongasai/running-sessions-float github:dongasai/running-sessions-float#0.3`（不是旧布局那种 `running-sessions-float#0.1 0.0.0`），副本 `package.json` 版本 `0.3.0`，`dsh.profile.bundles` 自动登记，`--dump-config` 能查到装配行（见下面「装完确认」）。
@@ -96,7 +96,7 @@ dsh plugin --profile web add "link:$(pwd)"
 
 #### 钉版本：克隆 + checkout tag
 
-tag `0.6` 真实存在，对应 `0.6.0`；`0.5` / `0.4` / `0.3` 也都还在。想钉住某个已发布版本就用它的 tag，想用当前 main 就直接装仓库根。想连 git 历史一起钉住时这样装：
+tag `0.7` 真实存在，对应 `0.7.0`；`0.6` / `0.5` / `0.4` / `0.3` 也都还在。想钉住某个已发布版本就用它的 tag，想用当前 main 就直接装仓库根。想连 git 历史一起钉住时这样装：
 
 ```bash
 git clone https://github.com/dongasai/running-sessions-float.git
@@ -154,7 +154,7 @@ dsh --profile web --dump-config | grep -A2 running-sessions-float
 1. `--profile` 必填 —— 不写直接报 `error: required option '--profile <name>' not specified`。
 2. 只加依赖、没登记 `dsh.profile.bundles` = 装了不挂载 —— 命令行的 `dsh plugin add` 写的是依赖，挂载还取决于 `bundles`；实测清空 `bundles` 后 `--dump-config` 输出为空，所以装完必须用上面的命令验一遍。
 3. git spec 必须带 `github:` / `git+` 前缀 —— `git@github.com:owner/repo.git` 这种 scp 写法会被 pnpm 当成本地路径，装出一条指向不存在目录的 `link:` 死链。
-4. 钉版本的 tag 必须真实存在 —— 当前最新 tag 是 `0.6`（对应 `0.6.0`）；`0.5` / `0.4` / `0.3` 也都在。`0.3` 不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局、`0.1` 还是旧包名 `@local/running-sessions-float`，钉它们装不出当前这套；那些版本只能「克隆 + checkout + link 子目录」。
+4. 钉版本的 tag 必须真实存在 —— 当前最新 tag 是 `0.7`（对应 `0.7.0`）；`0.6` / `0.5` / `0.4` / `0.3` 也都在。`0.3` 不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局、`0.1` 还是旧包名 `@local/running-sessions-float`，钉它们装不出当前这套；那些版本只能「克隆 + checkout + link 子目录」。
 5. **不要在仓库根下再套一层同名子目录** —— 根没有 `package.json` 时 pnpm 会把仓库当空壳（依赖名落成 `running-sessions-float#0.4`、版本 `0.0.0`），`dsh plugin add` 随后报 `cannot resolve profile bundle`。2026-10-25 已按这条把结构改回「根即包」。
 
 本仓库 `private: true`、未发布 npm，**没有 registry 装法**；`package.json` 里没有声明任何 DSH peer 依赖，不会触发版本兼容闸。
@@ -384,7 +384,7 @@ const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
 console.log(pkg.name, pkg.version);
 console.log(pkg.dsh.bundle.patch, pkg.dsh.client.inject);
 '
-# 预期：@dongasai/running-sessions-float 0.6.0
+# 预期：@dongasai/running-sessions-float 0.7.0
 #       ./cordis.patch.yml [ '@deepseek-ai/dsh-client-ui-session' ]
 
 # 3) 组件行为 + 包契约（无 DOM，92 项）
