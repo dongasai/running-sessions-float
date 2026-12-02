@@ -600,9 +600,12 @@ check('the workspace switch is off by default',
   offView.rows.every((row) => row.workspace === ''));
 check('rows keep the plain title while the switch is off',
   offView.rows.find((row) => row.title === '运行中的会话')?.rowTitle === '打开这个会话 — 运行中的会话');
-check('the workspace switch keeps the dock header one line',
-  // Same chip geometry as the count badge, anchored to the dock header.
-  /\.rsf-wstoggle\s*\{[^}]*width:\s*18px[^}]*height:\s*18px/.test(
+check('the switch is a 16px-high sliding switch, not a chip',
+  // Track + thumb: a 28×16 track with a radius-999 pill, so the header keeps one
+  // line and the control still reads as an on/off switch.
+  /\.rsf-wstoggle\s*\{[^}]*width:\s*28px[^}]*height:\s*16px/.test(
+    offView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
+  /\.rsf-wstoggle\s*\{[^}]*border-radius:\s*999px/.test(
     offView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
 
 const onView = inspect(render(component, listState, statusState, { workspaces: workspaceState, showWorkspace: true }));
@@ -625,16 +628,27 @@ check('a Session with no Workspace and no cwd gets no prefix',
   onView.rows.find((row) => row.title === '等回答')?.workspace === '');
 check('the row tooltip names the Workspace when it is shown',
   onView.rows.find((row) => row.title === '运行中的会话')?.rowTitle === '打开这个会话 — 工作区 ai 工作区 / 运行中的会话');
-check('the switch is blue when on, not brand ink',
-  // brand-primary resolves to neutral ink in this theme sheet, so an on-state
-  // that must read as blue has to ride the business-blue token.
-  /\.rsf-wstoggle\.rsf-on\s*\{[^}]*color:\s*var\(--dsw-alias-state-business-primary\)/.test(
+check('the switch track turns blue when on, not brand ink',
+  // brand-primary resolves to neutral ink in this theme sheet, so a track that
+  // must read as blue has to ride the business-blue token — background AND
+  // border, so the whole 28×16 pill is blue rather than just an outline.
+  /\.rsf-wstoggle\.rsf-on\s*\{[^}]*background:\s*var\(--dsw-alias-state-business-primary\)/.test(
     onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
-  !/\.rsf-wstoggle\.rsf-on\s*\{[^}]*color:\s*var\(--dsw-alias-brand-primary\)/.test(
+  /\.rsf-wstoggle\.rsf-on\s*\{[^}]*border-color:\s*var\(--dsw-alias-state-business-primary\)/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
+  !/\.rsf-wstoggle\.rsf-on\s*\{[^}]*--dsw-alias-brand-primary/.test(
     onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
-check('the switch is muted when off',
-  /\.rsf-wstoggle\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/.test(
+check('the switch thumb travels the track when on',
+  // Off sits 3px from the left, on is translated by the 12px the 28px track
+  // leaves over (28 - 2×border - 2×3px inset - 8px thumb = 12px).
+  /\.rsf-wstoggle::after\s*\{[^}]*left:\s*3px/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
+  /\.rsf-wstoggle\.rsf-on::after\s*\{[^}]*transform:\s*translateX\(12px\)/.test(
     onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
+check('the switch thumb uses the official switch-thumb token, not a hardcoded white',
+  /\.rsf-wstoggle::after\s*\{[^}]*background:\s*var\(--dsw-alias-switch-thumb\)/.test(
+    onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&
+  !/background:\s*(white|#fff|#ffffff)/.test(onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || ''));
 check('the Workspace prefix is muted and the title keeps the primary colour',
   /\.rsf-row-ws\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/.test(
     onView.styles[0]?.props?.dangerouslySetInnerHTML?.__html || '') &&

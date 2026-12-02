@@ -626,46 +626,64 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
 .rsf-pin[aria-pressed="true"] {
   color: var(--dsw-alias-state-success-primary);
 }
-/* The 「显示工作区名字」switch sits at the right end of the dock header, next to
-   the count badge: same 18px chip geometry as .rsf-count so the header keeps one
-   line height, but it is a button — muted when off, blue when on, with a focus
-   ring that matches the rows. */
+/* The 「显示工作区名字」switch is a real 16px-high sliding switch (track + thumb),
+   not a chip: the dock header is a row of text and numbers, so a toggle that
+   reads as "on/off" at a glance is what the label promised. Geometry: a 28×16px
+   radius-999 track with 1px borders, so the inner width is 26px; an 8px thumb
+   sits 3px from the inner left edge and slides 12px right, which leaves the
+   same 3px gap on the right (3 + 8 + 12 + 3 = 26). */
 .rsf-wstoggle {
   flex: none;
-  width: 18px;
-  height: 18px;
+  position: relative;
+  width: 28px;
+  height: 16px;
   padding: 0;
   box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-interactive-bg-hover-solid);
   font: inherit;
   cursor: pointer;
-  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+/* Off is a neutral track with a muted knob: readable as "there is something to
+   switch" while staying quieter than the row status colors next to it. */
+.rsf-wstoggle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--dsw-alias-switch-thumb);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2);
+  transition: transform 140ms ease;
 }
 .rsf-wstoggle:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-interactive-bg-active);
 }
 /* On is "business blue", not brand-primary: that token resolves to neutral ink
-   in this theme's token sheet, so an eye-catching on-state has to ride the one
-   semantic token that stays blue in both light and dark. The border follows the
-   text so the 18px chip reads blue as a whole, not just its glyph. */
+   in this theme's token sheet, so an on-state that has to read as blue rides the
+   one semantic token that stays blue in both light and dark. The whole track
+   turns blue, so "on" is visible at a glance even for a tiny control; the thumb
+   keeps its own token so it stays the light dot in both themes. */
 .rsf-wstoggle.rsf-on {
-  color: var(--dsw-alias-state-business-primary);
   border-color: var(--dsw-alias-state-business-primary);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-state-business-primary);
+}
+.rsf-wstoggle.rsf-on::after {
+  transform: translateX(12px);
+  box-shadow: none;
 }
 .rsf-wstoggle.rsf-on:hover {
-  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-primary);
 }
 .rsf-wstoggle:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 `;
     /**
@@ -736,28 +754,6 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
      */
     function absentWorkspaces() {
       return undefined;
-    }
-    /**
-     * Small tag glyph for the 「显示工作区名字」switch — a label, matching what
-     * the switch does to each row. Uses currentColor so theme tokens drive it.
-     * @returns svg element.
-     */
-    function TagIcon() {
-      return h('svg', {
-        width: 12,
-        height: 12,
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 2,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-        'aria-hidden': true,
-        focusable: 'false',
-      },
-        h('path', { d: 'M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z' }),
-        h('circle', { cx: 7, cy: 7, r: 1 }),
-      );
     }
 
     /**
@@ -957,6 +953,8 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
               empty ? null : h('span', { className: 'rsf-count' }, String(rows.length)),
               // 开关只改行标签，不影响过滤与排序；空态下也保留，免得坞在
               // 「暂无进行中」时藏掉开关，想开还得等有会话在跑。
+              // 轨道与圆点全画在 CSS（`.rsf-wstoggle` + `::after`）：按钮不带子元素，
+              // 翻转时只有伪元素的 transform 在动，字形撑不开这 16px 高。
               h('button', {
                 type: 'button',
                 className: showWorkspace ? 'rsf-wstoggle rsf-on' : 'rsf-wstoggle',
@@ -964,7 +962,7 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
                 'aria-label': showWorkspace ? t('hideWorkspace') : t('showWorkspace'),
                 title: showWorkspace ? t('hideWorkspace') : t('showWorkspace'),
                 onClick: toggleShowWorkspace,
-              }, h(TagIcon)),
+              }),
             ),
           ),
           empty ? null : h('ul', { className: 'rsf-list' },

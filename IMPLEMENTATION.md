@@ -161,7 +161,9 @@ pin 解决的是另一个问题：有些会话既不在跑、也没有未读完�
 - **没有归属就不写假名字**：既不在任何工作区、也没有 `cwd` 时，行保持纯标题 —— 不写「未知」「默认」这类编造值，否则用户会以为那是个真实工作区。
 - **默认关闭**：开关是补充信息，不是默认视图。老用户的第一眼不该被前缀改变；偏好存 `localStorage['running-sessions-float:show-workspace']`，只认字面量 `'1'`，损坏值一律当关。
 - **空态也保留开关**：开关在坞头，不在列表里；空态下如果把它藏起来，用户想开还得等下一个会话跑起来。
-- **开启态用 business blue**：`--dsw-alias-brand-primary` 在这套主题里解析成中性墨色（官方代码注释自己写着它是 ink），显不出「开启」。蓝色只有语义 token `--dsw-alias-state-business-primary` 在明暗主题下都稳定，所以开关的 `color` 与 `border-color` 都跟它。
+- **形状是滑动开关，不是芯片**：坞头已经是一排文字和数字，一个 18px 的圆角芯片更像「图标按钮」，读不出开 / 关。改成 28×16px 的轨道 + 8px 圆点（`.rsf-wstoggle` 与它的 `::after`，圆点偏移 3px、开启时 `translateX(12px)`），一眼就能看出状态；开关按钮本身不带任何子元素，翻转只动伪元素的 `transform`，16px 高度不会被字形撑开。
+- **圆点用官方 token**：`--dsw-alias-switch-thumb` 是这套主题里专门给开关圆点的别名（亮色 `neutral-bluish-00`、暗色 `neutral-bluish-400`），比自己写 `white` 更能跟随明暗主题。
+- **开启态用 business blue**：`--dsw-alias-brand-primary` 在这套主题里解析成中性墨色（官方代码注释自己写着它是 ink），显不出「开启」。蓝色只有语义 token `--dsw-alias-state-business-primary` 在明暗主题下都稳定，所以开启态的 `background` 与 `border-color` 都跟它 —— 整条轨道变蓝，16px 的小控件也能一眼看出「开着」。
 
 ## 为什么把「完成未读」也收进来
 
@@ -309,4 +311,4 @@ openSession: sessionId => {
 `sidebar.footer.action`、`order < 0`（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、
 zh / en 键集合相同、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。
 
-83 + 8 = 91 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮与工作区开关的悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测；开关在真实页面里「看起来是不是蓝的」也属于这一类。
+84 + 8 = 92 项。样式、布局、遮挡、悬停提示、主题色、pin 按钮与工作区开关的悬停显隐这些没有 DOM 断言环境，放在 README 的浏览器打勾清单里，不在这里假装能测；开关在真实页面里「看起来是不是蓝的」也属于这一类。
