@@ -4,7 +4,7 @@
 
 官方侧栏本来就会在会话行上标运行状态点（`StateDot`）和待处理状态，但那些行分散在各个工作区分组里 —— 组一折叠就看不见，要判断「现在有几个会话在等我」得逐个展开找。
 
-这个坞不新增数据源，只做聚合：复用同一套标准 Hook（`useSessions` / `useSessionStatus`），筛出 running、running 的子智能体、pending、`completionUnread` 或被用户 pin 的会话，按最近更新时间排，固定在侧栏底部动作区。它不轮询、没有 Host 状态，也不改任何会话；本地只落三份小缓存：`running-sessions-float:unread`（已完成未读提醒，刷新后保留）、`running-sessions-float:pinned`（用户钉在坞里的会话 id），以及 `running-sessions-float:show-workspace`（坞头「显示工作区名字」开关的位置，只存一个 `0/1`）。
+这个坞不新增数据源，只做聚合：复用同一套标准 Hook（`useSessions` / `useSessionStatus`），筛出 running、running 的子智能体、pending、`completionUnread` 或被用户 pin 的会话，按最近更新时间排，固定在侧栏底部动作区。它不轮询、没有 Host 状态，也不改任何会话；本地只落四份小缓存：`running-sessions-float:unread`（已完成未读提醒，刷新后保留）、`running-sessions-float:pinned`（用户钉在坞里的会话 id）、`running-sessions-float:show-workspace`（坞头「显示工作区名字」开关的位置，只存一个 `0/1`），以及 `running-sessions-float:collapsed`（坞头「收起列表」的折叠状态，只存一个 `0/1`）。
 
 ![侧栏底部实拍：坞头「进行中 1」，右侧是已打开的「显示工作区名字」滑动开关（轨道变蓝）；下面是「running-sessions-… · 增加显示工作区名开关」这一行，状态「运行中」，行尾有 pin 按钮；坞的上方是工作区行与会话行，下方是「用量统计」](image/1.png)
 
@@ -31,6 +31,8 @@
 | 开关持久化 | 开关存 `localStorage['running-sessions-float:show-workspace']`，只写 `1`，关掉即删掉该键；刷新后保持 |
 | 一键切换 | 点行调用 `uiWorkspace.openSession`，主视图切到该会话 |
 | 计数徽标 | 坞头右侧显示当前行数 |
+| 折叠列表 | 坞头最右端有一个 16px 折叠按钮（CSS 画的箭头）：点一下收起整段会话列表，坞只剩坞头那一行（状态点 / 计数 / 工作区开关都还在）；再点一下展开，行集合、顺序、计数完全不变 |
+| 折叠持久化 | 折叠状态存 `localStorage['running-sessions-float:collapsed']`，只写 `1`，展开即删掉该键；刷新后保持 |
 | 头部状态点 | 只要还有会话在跑或在等你处理，绿点就脉冲；只剩「已完成」提醒时切成静止的 6px 成功色圆点，不再假装有任务在跑 |
 | 空态细行 | 无进行中会话时收成一行无边框细字，灰点静止，不显示计数 |
 | 中英双语 | 内置 zh / en 两套文案，跟随界面语言；locale 服务缺失时回落中文 |
@@ -39,7 +41,7 @@
 | 与官方入口共存 | 坞独占动作区最上面一行，`用量统计` `会话管理` 等原有入口照旧排在它下面，一个都不少 |
 | 键盘可达 | 每行是 `<button>`，可 Tab 聚焦，Enter / Space 触发，`:focus-visible` 有品牌色描边 |
 
-**不提供**：停止运行、回答提问 / 批准审批、归档过滤、以及除「显示工作区名字」之外的任何设置项（没有位置、透明度、快捷键开关）。那些动作属于官方浮层，坞刻意不复制第二套交互。
+**不提供**：停止运行、回答提问 / 批准审批、归档过滤、以及除「显示工作区名字」和「收起列表」之外的任何设置项（没有位置、透明度、快捷键开关、自动折叠阈值）。那些动作属于官方浮层，坞刻意不复制第二套交互。
 
 ## 快速开始
 
@@ -76,7 +78,7 @@ dsh plugin --profile web add github:dongasai/running-sessions-float#0.4
 
 - `--profile` **必填**（不写直接报 `required option '--profile <name> not specified'`）。
 - **必须带 `git+` 或 `github:` 前缀**。`git@github.com:owner/repo.git` 这种 scp 写法不会被认成 git spec，pnpm 会把它当路径，装出一条指向不存在目录的 `link:` 死链。
-- **钉版本**：URL 后加 `#`（上面第三条就是钉 `0.4`），tag / 分支 / commit 都行。当前最新 tag 是 `0.7`（对应 `0.7.0`，坞头「显示工作区名字」开关改成 16px 滑动开关）；`0.6` 加入了这个开关（18px 圆角芯片样式），`0.5` 是 pin 固定会话，`0.4` 含刷新后保留未读提醒与「子智能体运行中」识别。不带 `#` 则跟 `main` 走，每次装到的都可能是新代码。`0.3` 可用但不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局（`0.1` 还是旧包名 `@local/running-sessions-float`），钉它们装不出当前这套，只能走「克隆 + checkout」。
+- **钉版本**：URL 后加 `#`（上面第三条就是钉 `0.4`），tag / 分支 / commit 都行。当前最新 tag 是 `0.8`（对应 `0.8.0`，坞头加「收起列表」折叠按钮）；`0.7` 把「显示工作区名字」开关改成 16px 滑动开关，`0.6` 加入了这个开关（18px 圆角芯片样式），`0.5` 是 pin 固定会话，`0.4` 含刷新后保留未读提醒与「子智能体运行中」识别。不带 `#` 则跟 `main` 走，每次装到的都可能是新代码。`0.3` 可用但不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局（`0.1` 还是旧包名 `@local/running-sessions-float`），钉它们装不出当前这套，只能走「克隆 + checkout」。
 - pnpm 默认会拦 `prepare` 等依赖构建脚本；本包**没有任何构建步骤**（`client.js` 是手写的浏览器 bundle，由 Host 直接读盘发出），不会遇到。
 
 **本机实测（0.3，临时 `DSH_HOME`）**：`github:dongasai/running-sessions-float#0.3` 装完依赖名是 `@dongasai/running-sessions-float github:dongasai/running-sessions-float#0.3`（不是旧布局那种 `running-sessions-float#0.1 0.0.0`），副本 `package.json` 版本 `0.3.0`，`dsh.profile.bundles` 自动登记，`--dump-config` 能查到装配行（见下面「装完确认」）。
@@ -96,7 +98,7 @@ dsh plugin --profile web add "link:$(pwd)"
 
 #### 钉版本：克隆 + checkout tag
 
-tag `0.7` 真实存在，对应 `0.7.0`；`0.6` / `0.5` / `0.4` / `0.3` 也都还在。想钉住某个已发布版本就用它的 tag，想用当前 main 就直接装仓库根。想连 git 历史一起钉住时这样装：
+tag `0.8` 真实存在，对应 `0.8.0`；`0.7` / `0.6` / `0.5` / `0.4` / `0.3` 也都还在。想钉住某个已发布版本就用它的 tag，想用当前 main 就直接装仓库根。想连 git 历史一起钉住时这样装：
 
 ```bash
 git clone https://github.com/dongasai/running-sessions-float.git
@@ -154,7 +156,7 @@ dsh --profile web --dump-config | grep -A2 running-sessions-float
 1. `--profile` 必填 —— 不写直接报 `error: required option '--profile <name>' not specified`。
 2. 只加依赖、没登记 `dsh.profile.bundles` = 装了不挂载 —— 命令行的 `dsh plugin add` 写的是依赖，挂载还取决于 `bundles`；实测清空 `bundles` 后 `--dump-config` 输出为空，所以装完必须用上面的命令验一遍。
 3. git spec 必须带 `github:` / `git+` 前缀 —— `git@github.com:owner/repo.git` 这种 scp 写法会被 pnpm 当成本地路径，装出一条指向不存在目录的 `link:` 死链。
-4. 钉版本的 tag 必须真实存在 —— 当前最新 tag 是 `0.7`（对应 `0.7.0`）；`0.6` / `0.5` / `0.4` / `0.3` 也都在。`0.3` 不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局、`0.1` 还是旧包名 `@local/running-sessions-float`，钉它们装不出当前这套；那些版本只能「克隆 + checkout + link 子目录」。
+4. 钉版本的 tag 必须真实存在 —— 当前最新 tag 是 `0.8`（对应 `0.8.0`）；`0.7` / `0.6` / `0.5` / `0.4` / `0.3` 也都在。`0.3` 不含 `0.4` 的两项修复；`0.2` 及更早的 tag 是「包在子目录」的旧布局、`0.1` 还是旧包名 `@local/running-sessions-float`，钉它们装不出当前这套；那些版本只能「克隆 + checkout + link 子目录」。
 5. **不要在仓库根下再套一层同名子目录** —— 根没有 `package.json` 时 pnpm 会把仓库当空壳（依赖名落成 `running-sessions-float#0.4`、版本 `0.0.0`），`dsh plugin add` 随后报 `cannot resolve profile bundle`。2026-10-25 已按这条把结构改回「根即包」。
 
 本仓库 `private: true`、未发布 npm，**没有 registry 装法**；`package.json` 里没有声明任何 DSH peer 依赖，不会触发版本兼容闸。
@@ -206,7 +208,8 @@ target: @dongasai/running-sessions-float
 │  · 会话 3                  │
 │                            │
 │  ┌──────────────────────┐  │ ← 坞：侧栏底部动作区顶部
-│  │ 进行中        3 [🏷] │  │    独占一行，排在官方动作之上
+│  │ 进行中     3 [🏷] [⌄] │  │    独占一行，排在官方动作之上
+│  │                      │  │    点最右的 ⌄ 收起列表
 │  │ ai·会话 2    运行中 │  │    最高 min(28vh, 200px)
 │  │ 会话 3      等待审批 │  │    列表在坞内滚动
 │  │ 会话 1        已完成 │  │    跑完但还没看过的也在这里
@@ -219,11 +222,12 @@ target: @dongasai/running-sessions-float
 
 逐块说明：
 
-- **坞头**：状态点 + 标题 + 右端的「计数 + 工作区开关」。只要还有会话在跑、有子智能体在跑或在等你处理，绿点就脉冲（1.8s 循环）；只剩「已完成」/「已固定」这类非 live 行时换成 6px 静止成功色圆点；空态灰点静止。右端整段用 `margin-left: auto` 推到最右，所以空态（没有计数）时开关也还贴在右边；标题是唯一的可伸缩元素，坞窄到放不下时它先省略，开关不会被挤出去。
+- **坞头**：状态点 + 标题 + 右端的「计数 + 工作区开关 + 折叠按钮」。只要还有会话在跑、有子智能体在跑或在等你处理，绿点就脉冲（1.8s 循环）；只剩「已完成」/「已固定」这类非 live 行时换成 6px 静止成功色圆点；空态灰点静止。右端整段用 `margin-left: auto` 推到最右，所以空态（没有计数）时开关也还贴在右边；标题是唯一的可伸缩元素，坞窄到放不下时它先省略，右侧的控制不会被挤出去。
+- **折叠**：坞头最右端是一个 16px 的折叠按钮（箭头用 CSS 的 `::before` 画，没有 SVG）：点一下整段列表不再渲染，坞只剩坞头这一行，把高度还给底部动作区；状态点、计数、工作区开关都还在，所以「有没有在跑」照样一眼看得出。再点一下展开，行集合 / 顺序 / 状态 / 计数与折叠前完全一致 —— 折叠只是视图开关，不参与过滤。箭头在展开态朝上（「收起」语义），折叠后转 180° 朝下（「展开」语义），按钮的 `aria-expanded` 同步。折叠状态存 `localStorage['running-sessions-float:collapsed']`（只写 `1`，展开即删），刷新后保持；空态没有列表可收，所以不显示这个按钮。
 - **行**：整行是一个按钮。标题单行省略，状态文字不换行、右对齐；右侧有 pin 按钮，可把会话固定在坞里或取消固定。pin 图标两种颜色：未固定是次级文字色（灰），悬停时转主文字色，已固定转成功色（绿）并常显；未固定的按钮平时透明，悬停 / 聚焦或已固定时才出现。勾上坞头开关后，标题前面多一段 muted 的工作区名和「·」（形如 `ai 工作区 · 运行中的会话`）：工作区名最多占 45% 宽、超了省略，会话名字仍占剩下的伸缩空间 —— 两者都单行，不会把状态文字挤出行外。
 - **状态色**：运行中用 `--dsw-alias-state-success-primary`；待处理用 `--dsw-alias-state-warn-primary`；已完成用次级文字色 `--dsw-alias-label-tertiary`（它是提醒，不是告警，不抢眼）；pin 激活态也用 `--dsw-alias-state-success-primary`；工作区开关未开是次级文字色（灰）、开启是 `--dsw-alias-state-business-primary`（蓝）且描边跟着变蓝，`brand-primary` 在这套主题里解析成中性墨色、显不出「开启」的感觉，所以不用它；其余文字 / 边框 / 背景都走主题 token，明暗主题都跟随。
 - **空态**：不画边框、背景透明，收成 `padding: 2px 6px` 的一行 11px 次级色文字。
-- **位置**：挂在 `sidebar.footer.action` 槽位，`order: -10`，排在所有官方底部动作之前；`width: 100%`，高度由内容决定，最高 `min(28vh, 200px)`。它占真实布局：坞变高时上方会话列表相应变矮，而不是被盖住。
+- **位置**：挂在 `sidebar.footer.action` 槽位，`order: -10`，排在所有官方底部动作之前；`width: 100%`，高度由内容决定，最高 `min(28vh, 200px)`（折叠后 `max-height: none`，因为只剩一行）。它占真实布局：坞变高时上方会话列表相应变矮，而不是被盖住。
 - **独占一行**：宿主把这一行排成**不换行**的 `flex-direction: row`，而这条生态里的底部入口（用量统计 / 会话管理 / 搜索）都写着 `flex: 0 0 100%`，意思都是「我要占满一整行」。不换行时第一个就把别人挤出可视区。坞挂载时给那一行加 `flex-wrap: wrap`（`promoteFooterContainer`，另有一条等价 `:has()` 规则管首帧），于是每个入口各占一行、都在坞下面。
 - **为什么不是改成列**：试过 `flex-direction: column` —— 列里 `100%` 会按高度算，搜索插件那个入口直接涨成整块 140px，把别人顶出屏幕。只有「可换行的行」同时满足它们的 100% 宽度语义。
 - **窄栏**：侧栏折叠成 56px 窄栏时，槽位只给 `wide: false`，坞换成 36px 圆点 + 计数的圆片（`rsf-rail`），不摊开列表。
@@ -281,7 +285,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ package.json                        # name / version / exports / files / dsh.bundle + dsh.client
 ├─ cordis.patch.yml                    # insert 一行插件入口
 ├─ index.js                            # Host 半边：export function apply() {}（8 行）
-├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（1056 行）
+├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（1187 行）
 ├─ locale/en.json                      # 插件页元数据（meta.title / meta.description）
 ├─ locale/zh.json                      # 同上，中文
 ├─ icon.svg                            # 插件图标
@@ -289,7 +293,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ README.md
 ├─ IMPLEMENTATION.md
 ├─ AGENTS.md
-├─ test/smoke.mjs                      ← 无 DOM 冒烟 + 包契约（92 项）
+├─ test/smoke.mjs                      ← 无 DOM 冒烟 + 包契约（103 项）
 └─ .agents/index.json                  ← 架构扫描状态：模块清单 / 覆盖率 / 缺口
 ```
 
@@ -300,11 +304,11 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | `package.json` | 32 | 包声明：`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 web 平台、启动即加载、依赖 session UI 包 |
 | `cordis.patch.yml` | 3 | `insert` 一行 `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | 8 | Host 半边，空 `apply()`；不提供服务、不注册工具、不挂路由 |
-| `client.js` | 1056 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
+| `client.js` | 1187 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
 | `locale/*.json` | 6 × 2 | 只给插件页的标题 / 描述；界面文案在 `client.js` 的 `DICTS` 里 |
 | `icon.svg` | 11 | 插件图标 |
 | `AGENTS.md` | — | 给 agent 的命令、硬约束与改动连带项 |
-| `test/smoke.mjs` | 741 | 无 DOM 组件冒烟 + 包契约（92 项） |
+| `test/smoke.mjs` | 804 | 无 DOM 组件冒烟 + 包契约（103 项） |
 
 ### 两侧注入
 
@@ -318,7 +322,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | 扩展点 | 类型 | id / 命名空间 | order | priority | patterns | 条件 | 说明 |
 |---|---|---|---:|---|---|---|---|
 | `sidebar.footer.action` | list 槽位 | `running-sessions-float` | -10 | 未设 | 无（该槽没有 patterns） | 无条件 | 唯一 UI 注册；list 槽按 order 升序渲染，负值排在官方动作（默认 0）之前 |
-| locale | 字典命名空间 | `local.runningSessions` | — | — | — | locale 服务存在时 | 注册 en / zh 各 16 个 key（`title` `running` `workspace` `showWorkspace` `hideWorkspace` `defaultWorkspace` `subagent` `approval` `plan` `answer` `done` `pinned` `pin` `unpin` `empty` `openHint`）；不在时用内置中文 |
+| locale | 字典命名空间 | `local.runningSessions` | — | — | — | locale 服务存在时 | 注册 en / zh 各 18 个 key（`title` `running` `workspace` `showWorkspace` `hideWorkspace` `defaultWorkspace` `subagent` `approval` `plan` `answer` `done` `pinned` `pin` `unpin` `empty` `openHint` `collapse` `expand`）；不在时用内置中文 |
 | `uiWorkspace` | 可选服务 | — | — | — | — | 每次点击 | 点击时才 `ctx.get('uiWorkspace')` 并调 `openSession`；**不要在 `apply` 时缓存** —— 它由启动更晚的插件提供，缓存到的是 `undefined`；缺失则点击无动作 |
 
 不占 `sidebar` / `sidebar.workspaces.*` / `composer.*` 等其它槽位；`sidebar.footer.action` 是本插件唯一的 UI 注册。
@@ -327,7 +331,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 
 - 没有 Host 路由、没有工具、没有文件读写、没有网络请求；只订阅两个官方 Hook 并读它们的快照。
 - 没有 npm 依赖（`package.json` 无 `dependencies`），不加载外部资源；样式、文案、图标都在包内。
-- 唯一的持久化是浏览器 localStorage 里那份提醒缓存（键 `running-sessions-float:unread`，值为会话 id 数组，不含标题、消息或任何会话内容）；它只用来让「已完成」行活过页面刷新，随打开会话 / 重新运行 / 会话消失而清除。不写状态文件、不写 Host。
+- 持久化只有浏览器 localStorage 里的四份小缓存：`running-sessions-float:unread`（会话 id 数组，不含标题、消息或任何会话内容，只用来让「已完成」行活过页面刷新）、`running-sessions-float:pinned`（会话 id 数组，用户钉住的会话）、`running-sessions-float:show-workspace` 与 `running-sessions-float:collapsed`（各只存一个字面量 `'1'`，分别是行标签开关与列表折叠状态）。不写状态文件、不写 Host。
 - 安装动作本身要写 profile（`plugin_manager` 路径需要 danger-full-access 批准）；插件运行时不要求额外权限。
 
 边界说明：**这不是权限隔离**。坞只是把当前用户本来就能在侧栏看到的会话状态聚合到一块；能打开这个 Web GUI 的本机用户，本来就能看到同样的信息。插件没有扩大任何能力，也没有新增数据出口。
@@ -356,7 +360,9 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | 所有行都点不动、但坞数据显示正常 | 旧版把 `uiWorkspace` 缓存在 `apply` 里，而它由启动更晚的插件补挂 → 缓存永远是 `undefined` | 已修：改成点击时现取；更新到含该修复的版本 |
 | 改了 `client.js` 没变化 | 装的是副本，或部署没挂 `client-hmr` | `link:` 装等推送，没挂就重启 Harness；副本重新安装 |
 | 文案不跟随界面语言 | locale 服务不可用，回落中文 | 检查界面语言设置；locale 服务由官方加载 |
-| 坞把上方会话列表挤短了 | 坞在底部动作区里占的是真实布局，不是浮层 | 预期行为：坞展开时列表相应变短；行多时坞内滚动，最高 200px |
+| 坞把上方会话列表挤短了 | 坞在底部动作区里占的是真实布局，不是浮层 | 预期行为：坞展开时列表相应变短；行多时坞内滚动，最高 200px；不想占高度就点坞头最右的折叠按钮收起列表 |
+| 折叠按钮点了没反应 / 收起后行还在 | 旧 bundle 还不认识折叠；或列表渲染时漏了折叠判断 | 更新到含折叠的版本；smoke 有「折叠后不渲染行」断言，本地改动先跑 `node test/smoke.mjs` |
+| 折叠状态刷新后没保持 | `localStorage` 被禁 / 隐私模式，或值不是字面量 `'1'` | 非 `'1'` 一律按展开；检查浏览器站点数据设置 |
 | 用量统计 / 会话管理 不见了 | 坞没能给那行加 `flex-wrap: wrap`，不换行时全宽坞把兄弟入口挤出可视区 | 看控制台有没有 `closest` 报错；宿主改过 `data-slot` 锚点时改选择器 |
 | 卸载后仍被装配 | 只跑了 `pnpm remove`，没取消 bundle 选中 | 从插件页卸载，或用 `plugin_manager` 的 `remove_bundle`（先取消选中再删包） |
 | 按 `#0.2` 或更早的 tag 装不出来 | 那些 tag 里包还在子目录，URL 钉版本要求仓库根就是包 | 克隆后 `git checkout <tag>`，再 `link:` 到 `<clone>/running-sessions-float`（见「装法五条坑」第 4 条） |
@@ -384,15 +390,15 @@ const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
 console.log(pkg.name, pkg.version);
 console.log(pkg.dsh.bundle.patch, pkg.dsh.client.inject);
 '
-# 预期：@dongasai/running-sessions-float 0.7.0
+# 预期：@dongasai/running-sessions-float 0.8.0
 #       ./cordis.patch.yml [ '@deepseek-ai/dsh-client-ui-session' ]
 
-# 3) 组件行为 + 包契约（无 DOM，92 项）
+# 3) 组件行为 + 包契约（无 DOM，103 项）
 node test/smoke.mjs
-# 预期：92 行 PASS + ALL PASS
+# 预期：103 行 PASS + ALL PASS
 ```
 
-`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` / `useMemo` / `useCallback` 的最小 hook 运行时）渲染组件，覆盖 **84 项行为**：过滤（blank / subagent / 空闲）、排序、七种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成 / 已固定）、子智能体父子会话、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩非 live 时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩非 live 时静止）、CSS 里没有 `position: fixed`、「已完成」配色只用主题 token、pin 两色（未固定灰 / 已固定绿）、挂载时把底部动作行改成可换行、卸载时还原、本地提醒缓存（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）、pin（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）、**「显示工作区名字」开关**（默认关、点一下写入 `localStorage`、前缀取 `useWorkspaces` 归属 / `cwd` basename / 自动默认名、无归属时留空、开关前后行集合与计数不变、空态仍可见、损坏值当关、缺 `useWorkspaces` 仍可用、开启态用 business-blue 而非 brand-primary）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。84 + 8 = 92，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
+`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` / `useMemo` / `useCallback` 的最小 hook 运行时）渲染组件，覆盖 **95 项行为**：过滤（blank / subagent / 空闲）、排序、七种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成 / 已固定）、子智能体父子会话、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩非 live 时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩非 live 时静止）、CSS 里没有 `position: fixed`、「已完成」配色只用主题 token、pin 两色（未固定灰 / 已固定绿）、挂载时把底部动作行改成可换行、卸载时还原、本地提醒缓存（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）、pin（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）、**「显示工作区名字」开关**（默认关、点一下写入 `localStorage`、前缀取 `useWorkspaces` 归属 / `cwd` basename / 自动默认名、无归属时留空、开关前后行集合与计数不变、空态仍可见、损坏值当关、缺 `useWorkspaces` 仍可用、开启态用 business-blue 而非 brand-primary）、**「收起列表」折叠**（按钮在坞头最右、默认展开且 `aria-expanded` 正确、折叠后不渲染行但保留状态点 / 计数 / 工作区开关、点一下写入 `localStorage`、刷新后保持、展开后行集合与顺序复原、空态不显示折叠按钮、损坏值当展开、窄栏没有折叠按钮、折叠 CSS 只用主题 token 且不写 `position: fixed`、箭头保留上/右两条边所以展开朝上折叠朝下）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。95 + 8 = 103，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
 
 ### 只能在浏览器里看的（逐条打勾）
 
@@ -423,6 +429,8 @@ node test/smoke.mjs
 - [ ] 刷新页面：被 pin 的空闲会话仍在；被 pin 的会话重新运行时显示真实运行状态，停止后恢复「已固定」（若无完成未读）。
 - [ ] 点坞头计数右边的滑动开关：轨道变**蓝色**（不是灰黑）、圆点滑到右端，每行标题前出现「工作区 · 」前缀，工作区名是灰字、会话名仍是主色；再点一下轨道回灰、圆点滑回左边、恢复纯标题，且行集合、顺序、计数都没变。
 - [ ] 开关开着时刷新页面：仍是开着（前缀还在，按钮仍是蓝色）；空态（没有进行中会话）时按钮也还在、还能点。
+- [ ] 点坞头最右的折叠箭头：列表整段消失、坞只剩坞头一行（状态点、计数、工作区开关都还在），上方会话列表相应变高；箭头转向、按钮提示变「展开列表」。再点一下：行按原顺序回来，计数不变。
+- [ ] 折叠后刷新页面：仍是折叠的；空态时看不到折叠箭头（没有列表可收）。
 
 ## 已知边界
 
@@ -440,9 +448,10 @@ node test/smoke.mjs
 - **不显示空白会话**：`blank === true` 被过滤。代价：刚新建、还没发消息的会话不出现在坞里（它本来也不算「进行中」）。
 - **排序只看 `updatedAt`**：不跟随侧栏的固定 / 手动排序。代价：长时间不写消息的旧会话可能排在刚启动的会话后面。
 - **待处理文案是归类，不是官方原文**：`kind` 做包含匹配，未知 kind 落到「等待回答」。代价：将来新增的交互类型会显示成「等待回答」，需要回来补映射。
-- **只有一个开关**：坞头的「显示工作区名字」是唯一的视图开关（存 `localStorage`），其余位置、透明度、快捷键都不提供 —— 那些要改 `client.js` 的 CSS 常量，没有运行时设置项。
+- **只有两个视图开关**：坞头的「显示工作区名字」滑动开关与最右的「收起列表」折叠按钮，两者都存 `localStorage`，其余位置、透明度、快捷键、自动折叠阈值都不提供 —— 那些要改 `client.js` 的 CSS 常量，没有运行时设置项。
+- **折叠会藏掉行**：折叠时列表整段不渲染（不是画出来再裁掉），所以那段时间看不到标题、也点不开行。代价：如果要看的会话在坞里，得先展开；换来的是坞只占坞头一行的高度，把底部空间还给上方列表与官方入口。
 - **工作区名前缀不是会话身份**：归属只读 `useWorkspaces` 快照，没有归属时退回 `cwd` 的 basename；既不在工作区又没有 `cwd` 的会话保持纯标题（不写「未知」）。代价：工作区被改名 / 移动后，坞跟着变；但同一会话在两台机器上工作区名可能不同。
-- **界面文案在代码里**：`locale/*.json` 只管插件页标题 / 描述；坞里的 16 个 key 在 `client.js` 的 `DICTS`。代价：加语言要改代码并重新装。
+- **界面文案在代码里**：`locale/*.json` 只管插件页标题 / 描述；坞里的 18 个 key 在 `client.js` 的 `DICTS`。代价：加语言要改代码并重新装。
 - **不读归档 / 官方固定状态**：只按 running / 运行中的子智能体 / pending / completionUnread / 本地提醒 / 本地 pin 筛。代价：若某会话归档后仍带运行状态，坞不会隐藏它 —— 这时它会和侧栏的归档视图不一致。
 - **pin 是坞内本地状态**：pin 存在浏览器 localStorage，不是 DSH 全局 pin，也不会同步到官方侧栏/其他浏览器。代价：换浏览器或清站点数据会丢 pin；它只表达「在这个坞里留着」，不改变会话本身状态。
 
@@ -458,4 +467,4 @@ node test/smoke.mjs
 | [package.json](package.json) | 包声明：bundle patch + client 声明 |
 | [cordis.patch.yml](cordis.patch.yml) | 装配行 |
 | [image/1.png](image/1.png) | README 顶部的预览截图：坞头「进行中 1」，右侧是已打开的「显示工作区名字」滑动开关（蓝色轨道），行标签带工作区名前缀、行尾可见 pin 按钮，下面是「用量统计」 |
-| [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（92 项） |
+| [test/smoke.mjs](test/smoke.mjs) | 无 DOM 冒烟 + 包契约（103 项） |

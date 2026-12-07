@@ -65,6 +65,8 @@ const UNREAD_KEY = 'running-sessions-float:unread';
 const PIN_KEY = 'running-sessions-float:pinned';
 /** The 「显示工作区名字」 switch — a view preference, so it must not share a key. */
 const SHOW_WORKSPACE_KEY = 'running-sessions-float:show-workspace';
+/** The list fold — same kind of view preference, its own key. */
+const COLLAPSED_KEY = 'running-sessions-float:collapsed';
 
 let factory;
 const sandbox = {
@@ -218,6 +220,8 @@ const render = (component, sessions, statuses, options = {}) => {
   if (options.pinnedRaw !== undefined) storage.set(PIN_KEY, options.pinnedRaw);
   if (options.showWorkspace) storage.set(SHOW_WORKSPACE_KEY, '1');
   if (options.showWorkspaceRaw !== undefined) storage.set(SHOW_WORKSPACE_KEY, options.showWorkspaceRaw);
+  if (options.collapsed) storage.set(COLLAPSED_KEY, '1');
+  if (options.collapsedRaw !== undefined) storage.set(COLLAPSED_KEY, options.collapsedRaw);
   hookSlots = [];
   hookDirty = false;
   let tree;
@@ -256,6 +260,8 @@ const pinnedIds = () => {
 };
 /** Whether the 「显示工作区名字」 switch is stored as on. */
 const showWorkspaceStored = () => storage.get(SHOW_WORKSPACE_KEY);
+/** Whether the list is stored as folded. */
+const collapsedStored = () => storage.get(COLLAPSED_KEY);
 
 /** Collect every string below one stub element. */
 function textOf(node) {
@@ -292,6 +298,8 @@ function inspect(tree) {
   });
   const pinButtons = buttons.filter((button) => String(button.props?.className || '').includes('rsf-pin'));
   const showButtons = buttons.filter((button) => String(button.props?.className || '').includes('rsf-wstoggle'));
+  const foldButtons = buttons.filter((button) => String(button.props?.className || '')
+    .split(/\s+/).includes('rsf-fold'));
   const rows = rowButtons.map((button) => {
     const children = button.props.children;
     const title = children.find((child) => child?.props?.className === 'rsf-row-title');
@@ -319,7 +327,14 @@ function inspect(tree) {
     title: button.props.title || '',
     onClick: button.props.onClick,
   }));
-  return { texts, sections, rows, pins, showToggles, rails, styles, pulses };
+  const folds = foldButtons.map((button) => ({
+    folded: String(button.props?.className || '').includes('rsf-folded'),
+    expanded: button.props['aria-expanded'],
+    label: button.props['aria-label'] || '',
+    title: button.props.title || '',
+    onClick: button.props.onClick,
+  }));
+  return { texts, sections, rows, pins, showToggles, folds, rails, styles, pulses };
 }
 
 const view = inspect(render(component, listState, statusState, { openSession: (id) => openedIds.push(id) }));
@@ -714,6 +729,62 @@ check('unmount restores the footer row',
   footerStyle.flexWrap === '' && footerStyle.alignItems === '');
 
 check('en dictionary registered', locale.registered?.dicts?.en?.title === 'In progress');
+
+// The list fold. It is a view preference: it hides the rows but must keep the
+// header facts (state dot, count, Workspace switch) so the dock still answers
+// "is anything running" while taking almost no footer height.
+const foldOff = inspect(render(component, listState, statusState, { openSession: (id) => openedIds.push(id) }));
+check('the fold button is in the header and starts expanded',
+  foldOff.folds.length === 1 && foldOff.folds[0].folded === false &&
+  foldOff.folds[0].expanded === 'true' && /收起列表/.test(foldOff.folds[0].label) &&
+  foldOff.sections[0]?.props?.className === 'rsf-dock' && foldOff.rows.length === 7);
+const foldOn = inspect(render(component, listState, statusState, { collapsed: true }));
+check('a folded dock hides the rows but keeps the header facts',
+  foldOn.folds.length === 1 && foldOn.folds[0].folded === true &&
+  foldOn.folds[0].expanded === 'false' && /展开列表/.test(foldOn.folds[0].label) &&
+  foldOn.rows.length === 0 && foldOn.sections.length === 1 &&
+  foldOn.sections[0]?.props?.className === 'rsf-dock rsf-folded');check('a folded dock keeps the count, the state dot and the Workspace switch',
+  foldOn.texts.includes('7') && foldOn.pulses.length === 1 &&
+  foldOn.pulses[0]?.props?.className === 'rsf-pulse' && foldOn.showToggles.length === 1);
+// Clicking must flip and persist without a reload, and fold does not touch the
+// data: the same rows are there the moment it is reopened.
+const foldToggle = inspect(render(component, listState, statusState));
+foldToggle.folds[0].onClick();
+check('clicking the fold button stores the folded state',
+  collapsedStored() === '1' && foldToggle.folds[0].folded === false);
+check('the stored fold is what the next page load starts from',
+  inspect(render(component, listState, statusState, { collapsed: true })).folds[0]?.folded === true);
+// Unfolding deletes the key and brings back exactly the rows the expanded dock had.
+const unfoldedAgain = inspect(render(component, listState, statusState, { collapsed: true }));
+unfoldedAgain.folds[0].onClick();
+check('unfolding clears the stored state and restores the exact same rows',
+  collapsedStored() === undefined &&
+  inspect(render(component, listState, statusState)).rows.length === foldOff.rows.length &&
+  inspect(render(component, listState, statusState)).rows.map((row) => row.title).join('|') ===
+    foldOff.rows.map((row) => row.title).join('|'));
+// Fold has nothing to hide when the dock is empty, so the control is not offered.
+const foldEmpty = inspect(render(component, { ids: ['idle'], byId: { idle: listState.byId.idle } }, new Map(),
+  { collapsed: true }));
+check('an empty dock shows no fold button',
+  foldEmpty.folds.length === 0 && foldEmpty.sections[0]?.props?.className === 'rsf-dock rsf-empty');
+// A corrupt value must not hide the rows: only the literal '1' folds.
+check('a corrupt fold value degrades to expanded',
+  inspect(render(component, listState, statusState, { collapsedRaw: 'yes' })).rows.length === 7);
+// The rail is a count chip with no list at all: there is nothing to fold there.
+check('rail mode has no fold button',
+  inspect(render(component, listState, statusState, { wide: false, collapsed: true })).folds.length === 0);
+check('the fold CSS is token-based and does not fix the dock position',
+  /\.rsf-fold\s*\{[^}]*color:\s*var\(--dsw-alias-label-tertiary\)/.test(css) &&
+  /\.rsf-fold\.rsf-folded::before\s*\{[^}]*transform:\s*rotate\(135deg\)/.test(css) &&
+  !/\.rsf-fold\s*\{[^}]*position:\s*fixed/.test(css));
+// Direction matters: the chevron must be the top-RIGHT corner rotated -45deg, so
+// the tip points up when expanded and down when folded. Keeping bottom+left
+// instead produced ◀ / ▶, which reads as "back / forward" in a header that also
+// holds the Workspace switch — the first implementation shipped that mistake.
+check('the chevron keeps top and right borders, so it points up / down',
+  /\.rsf-fold::before\s*\{[^}]*border-bottom-color:\s*transparent/.test(css) &&
+  /\.rsf-fold::before\s*\{[^}]*border-left-color:\s*transparent/.test(css) &&
+  !/\.rsf-fold::before\s*\{[^}]*border-right-color:\s*transparent/.test(css));
 
 // Package + bundle contract, so a manifest/patch drift fails here instead of at install time.
 const root = join(here, '..');

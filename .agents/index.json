@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T14:50:00+0800",
+  "generatedAt": "2026-12-07T21:35:00+0800",
   "generator": "init-architect",
   "root": {
     "name": "running-sessions-float",
@@ -40,7 +40,7 @@
     {
       "name": "running-sessions-float",
       "path": ".",
-      "role": "可安装插件包（仓库根即包）：Host 半边为空，浏览器半边在 sidebar.footer.action 注册「进行中」会话坞（正常流，不浮层），支持本地 pin 固定会话与「显示工作区名字」行前缀开关",
+      "role": "可安装插件包（仓库根即包）：Host 半边为空，浏览器半边在 sidebar.footer.action 注册「进行中」会话坞（正常流，不浮层），支持本地 pin 固定会话、「显示工作区名字」行前缀开关与「收起列表」折叠",
       "language": "JavaScript (ESM) + CSS",
       "entry": [
         "index.js",
@@ -49,12 +49,13 @@
       "interfaces": [
         "slot sidebar.footer.action: id=running-sessions-float, order=-10, scope=root, no patterns, owner props { wide }; 挂载时 promoteFooterContainer 给该行加 flex-wrap:wrap（含 :has() 兜底；不能改成 column）",
         "header switch: 28×16px sliding switch (track + thumb) at the dock header's right end; track turns business-blue when on, thumb uses --dsw-alias-switch-thumb, drawn entirely in CSS (button has no children)",
-        "locale namespace local.runningSessions (en/zh, 16 keys each, incl. subagent/pinned/pin/unpin/workspace/showWorkspace/hideWorkspace/defaultWorkspace)",
+        "header fold: 16px icon button at the very right of the dock header (after count + Workspace switch); CSS-only chevron (::before; top+right borders so the tip points up when expanded / down when folded), folds the list away while keeping dot/count/switch, aria-expanded synced; hidden in empty state and in rail mode",
+        "locale namespace local.runningSessions (en/zh, 18 keys each, incl. subagent/pinned/pin/unpin/workspace/showWorkspace/hideWorkspace/defaultWorkspace/collapse/expand)",
         "retention: running || running subagent (runningChildCount, subagentCatalog + status snapshot) || pendingInteraction || completionUnread || local unread reminder || local pin; priority pending > running > subagent > done > pinned-idle; header dot settles when only non-live rows remain",
         "inject face { locale, openSession }; owner props { wide } → wide=false 渲染 36px 计数圆片; openSession 每次点击现取 ctx.get('uiWorkspace')（try/catch），不许在 apply 时缓存",
         "data in: useSessions / useSessionStatus / useWorkspaces slot props",
         "side effect out: uiWorkspace.openSession(id)",
-        "localStorage: running-sessions-float:unread (completion reminder ids), running-sessions-float:pinned (dock-pinned ids), running-sessions-float:show-workspace ('1' = 行标签带工作区前缀；纯展示，不影响过滤/排序/计数)"
+        "localStorage: running-sessions-float:unread (completion reminder ids), running-sessions-float:pinned (dock-pinned ids), running-sessions-float:show-workspace ('1' = 行标签带工作区前缀；纯展示，不影响过滤/排序/计数), running-sessions-float:collapsed ('1' = 列表折叠；纯视图，rows 照旧算)"
       ],
       "config": [
         "package.json (dsh.bundle.patch, dsh.client)",
@@ -66,7 +67,7 @@
         "test/smoke.mjs"
       ],
       "importantPaths": [
-        "client.js (1056 lines: DICTS/three local caches/runningChildCount/workspaceNameOf/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/RunningSessionsDock/apply)",
+        "client.js (1187 lines: DICTS/four local caches/runningChildCount/workspaceNameOf/promoteFooterContainer/CSS/useTranslator/pendingLabel/PinIcon/RunningSessionsDock/apply)",
         "index.js (8 lines: empty apply)",
         "package.json",
         "cordis.patch.yml"
@@ -88,26 +89,27 @@
         "「已完成」只覆盖主视图之外的结束（官方在会话是主视图时清 completionUnread），且只能靠打开会话清除；坞不做「全部已读」",
         "pin 是坞内本地状态，不跨浏览器/设备同步，也不是 DSH 全局 pin",
         "「显示工作区名字」是坞内视图偏好，按浏览器存，不跨设备同步；工作区归属只读 useWorkspaces 快照，不自己扫目录",
-        "开关开启态「看起来是不是蓝的」只能人工在浏览器确认（token 选择有自动断言，渲染结果没有）"
+        "「收起列表」折叠也是坞内视图偏好：折叠期间列表整段不渲染（看不到标题、点不开行），需先展开",
+        "开关开启态「看起来是不是蓝的」、折叠按钮在真实坞头里的位置与箭头朝向只能人工在浏览器确认（token 与 transform 有自动断言，渲染结果没有）"
       ]
     },
     {
       "name": "test",
       "path": "test/",
-      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 84 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin、工作区开关）",
+      "role": "无 DOM 冒烟 + 包契约：vm 加载 client.js，React 桩渲染，断言 95 项行为 + 8 项契约（含 inject face、父子会话、提醒缓存、pin、工作区开关、列表折叠）",
       "language": "JavaScript (ESM, node:test-free, zero dependency)",
       "entry": [
         "test/smoke.mjs"
       ],
       "interfaces": [
-        "CLI: node test/smoke.mjs (exit 0 = ALL PASS, 92 checks)"
+        "CLI: node test/smoke.mjs (exit 0 = ALL PASS, 103 checks)"
       ],
       "config": [],
       "tests": [
         "test/smoke.mjs"
       ],
       "importantPaths": [
-        "test/smoke.mjs (741 lines)"
+        "test/smoke.mjs (804 lines)"
       ],
       "doc": "AGENTS.md#验证规范 (no dedicated module doc by design)",
       "scannedFiles": [

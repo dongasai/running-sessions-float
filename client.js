@@ -50,6 +50,10 @@ window.__ModuleLoader__.load({
         unpin: 'Unpin from dock',
         empty: 'Nothing in progress',
         openHint: 'Open this session',
+        // The dock header can fold the list away: the count and the state dot
+        // stay, so "is anything running" is still answered by the header alone.
+        collapse: 'Collapse the list',
+        expand: 'Expand the list',
       },
       zh: {
         title: '进行中',
@@ -74,6 +78,9 @@ window.__ModuleLoader__.load({
         unpin: '取消固定',
         empty: '暂无进行中',
         openHint: '打开这个会话',
+        // 坞头可以把列表折起来：计数与状态点留着，只看坞头也知道有没有在跑。
+        collapse: '收起列表',
+        expand: '展开列表',
       },
     };
 
@@ -115,6 +122,17 @@ window.__ModuleLoader__.load({
      * reading preference like the pin list, not something to sync.
      */
     const SHOW_WORKSPACE_STORAGE_KEY = 'running-sessions-float:show-workspace';
+
+    /**
+     * Where the dock remembers 「列表是否被折起来」.
+     *
+     * Same kind of view preference as the Workspace-name switch: it survives
+     * reloads, it only decides whether the rows are painted, and it never
+     * touches the two hooks or the rows themselves. Folding is a "give the
+     * footer back its height" gesture, so it is deliberately remembered per
+     * browser instead of being reset on every load.
+     */
+    const COLLAPSED_STORAGE_KEY = 'running-sessions-float:collapsed';
 
     /** The footer element this dock made wrappable, so it can be undone. */
     let promotedContainer = null;
@@ -276,6 +294,38 @@ window.__ModuleLoader__.load({
         else storage.removeItem(SHOW_WORKSPACE_STORAGE_KEY);
       } catch {
         // Ignore: the in-memory switch still applies on this page.
+      }
+    }
+
+    /**
+     * Read whether the dock list is folded away. Only the literal stored `'1'`
+     * counts, so a corrupt/absent value degrades to the normal (expanded)
+     * rendering — a broken cache must never hide the rows.
+     * @returns true when the list is collapsed.
+     */
+    function readCollapsed() {
+      const storage = unreadStorage();
+      if (storage === null) return false;
+      try {
+        return storage.getItem(COLLAPSED_STORAGE_KEY) === '1';
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * Persist the folded state. A failure only costs persistence across
+     * reloads; the in-memory fold still applies on this page.
+     * @param value - whether the list is collapsed.
+     */
+    function writeCollapsed(value) {
+      const storage = unreadStorage();
+      if (storage === null) return;
+      try {
+        if (value) storage.setItem(COLLAPSED_STORAGE_KEY, '1');
+        else storage.removeItem(COLLAPSED_STORAGE_KEY);
+      } catch {
+        // Ignore: the in-memory fold still applies on this page.
       }
     }
 
@@ -685,6 +735,68 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 1px;
 }
+/* The fold button sits at the very right of the header, after the count and the
+   Workspace switch: collapsing is the last-resort "give the footer its height
+   back" gesture, so it reads as the outermost header action. It is a 16px icon
+   button with a chevron drawn in CSS (two rotated borders), and turning it is
+   the only thing that changes when the list is folded — the state dot, count and
+   Workspace switch stay where they are. */
+.rsf-fold {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.rsf-fold:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}
+.rsf-fold:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+/* Chevron = a square keeping only its top and right borders (an L at the
+   top-right corner) rotated -45deg, so the corner tip points up: expanded means
+   "click to collapse". Keeping bottom + left instead would point the tip LEFT —
+   ◀ / ▶ read as "go back / forward" next to a workspace switch, not as a fold.
+   Folded adds 90deg more (135deg total) and the tip points down = "click to
+   expand". One glyph, both directions, no SVG and no second element. */
+.rsf-fold::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+}
+/* Folded: the list is away, so the chevron points down (「展开」in this context)
+   and the button keeps the primary colour to read as "there is something to
+   reopen". */
+.rsf-fold.rsf-folded::before {
+  transform: rotate(135deg);
+}
+.rsf-fold.rsf-folded {
+  color: var(--dsw-alias-label-secondary);
+}
+/* Folded dock: the header is the whole dock. Dropping the list shrinks it to one
+   line in normal flow, which is the point — the height goes back to the footer
+   instead of the list. */
+.rsf-dock.rsf-folded {
+  max-height: none;
+}
 `;
     /**
      * Subscribe the calling component to locale switches and expose the
@@ -800,6 +912,15 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
         setShowWorkspace(current => {
           const next = !current;
           writeShowWorkspace(next);
+          return next;
+        });
+      }, []);
+      // 「收起列表」：只藏行，坞头（状态点 / 计数 / 开关）留着，折叠状态存本地。
+      const [collapsed, setCollapsed] = useState(readCollapsed);
+      const toggleCollapsed = useCallback(() => {
+        setCollapsed(current => {
+          const next = !current;
+          writeCollapsed(next);
           return next;
         });
       }, []);
@@ -934,7 +1055,7 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
       return h(React.Fragment, null,
         h('style', { dangerouslySetInnerHTML: { __html: CSS } }),
         h('section', {
-          className: empty ? 'rsf-dock rsf-empty' : 'rsf-dock',
+          className: empty ? 'rsf-dock rsf-empty' : collapsed ? 'rsf-dock rsf-folded' : 'rsf-dock',
           role: 'region',
           'aria-label': t('title'),
           // Promotes the footer row to a column so this block stacks above the
@@ -963,9 +1084,21 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
                 title: showWorkspace ? t('hideWorkspace') : t('showWorkspace'),
                 onClick: toggleShowWorkspace,
               }),
+              // 折叠按钮放最右：收起列表是「把底部高度还回去」的最后一招，
+              // 所以读起来是坞头最外层的动作。空态没有列表可收，就不摆出来。
+              empty ? null : h('button', {
+                type: 'button',
+                className: collapsed ? 'rsf-fold rsf-folded' : 'rsf-fold',
+                'aria-expanded': collapsed ? 'false' : 'true',
+                'aria-label': collapsed ? t('expand') : t('collapse'),
+                title: collapsed ? t('expand') : t('collapse'),
+                onClick: toggleCollapsed,
+              }),
             ),
           ),
-          empty ? null : h('ul', { className: 'rsf-list' },
+          // 收起时整段列表不渲染：DOM 里没有行，键盘 / 屏幕阅读器也到不了它们，
+          // 而不是「画出来再裁掉」。
+          empty || collapsed ? null : h('ul', { className: 'rsf-list' },
             rows.map(row => h('li', { key: row.id, className: 'rsf-item' },
               h('button', {
                 type: 'button',
