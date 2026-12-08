@@ -462,7 +462,7 @@ const blankParentView = inspect(render(component,
   new Map()));
 check('blank parents stay filtered even with a running child', blankParentView.rows.length === 0);
 
-check('working dock keeps the pulsing dot', view.pulses[0]?.props?.className === 'rsf-pulse');
+check('working dock keeps the state dot', view.pulses[0]?.props?.className === 'rsf-pulse');
 check('finished-only dock uses the settled dot',
   settled.pulses[0]?.props?.className === 'rsf-pulse rsf-settled' &&
   settled.rows.length === 1 && settled.rows[0].state === '已完成');
@@ -537,7 +537,7 @@ const pinnedIdle = inspect(render(component,
 check('pinned idle session stays in the dock as muted pinned row',
   pinnedIdle.rows.length === 1 && pinnedIdle.rows[0].title === '空闲' &&
   pinnedIdle.rows[0].state === '已固定' && pinnedIdle.rows[0].stateClass === 'rsf-row-state rsf-muted');
-check('pinned idle session does not pulse the header',
+check('pinned idle session does not enlarge the header dot',
   pinnedIdle.pulses[0]?.props?.className === 'rsf-pulse rsf-settled');
 check('pinned idle row exposes a pressed pin button',
   pinnedIdle.pins.length === 1 && pinnedIdle.pins[0].pressed === true &&
@@ -783,8 +783,12 @@ check('the fold CSS is token-based and does not fix the dock position',
 // holds the Workspace switch — the first implementation shipped that mistake.
 check('the chevron keeps top and right borders, so it points up / down',
   /\.rsf-fold::before\s*\{[^}]*border-bottom-color:\s*transparent/.test(css) &&
-  /\.rsf-fold::before\s*\{[^}]*border-left-color:\s*transparent/.test(css) &&
-  !/\.rsf-fold::before\s*\{[^}]*border-right-color:\s*transparent/.test(css));
+  /\.rsf-fold::before\s*{[^}]*border-left-color:\s*transparent/.test(css) &&
+  !/\.rsf-fold::before\s*{[^}]*border-right-color:\s*transparent/.test(css));
+// Fewer effects: the header dot is static (no breathing pulse) and the controls
+// snap instead of tween. The smoke sheet is the only place that can police this.
+check('the dock uses no keyframes, animation or transition effects',
+  !/@keyframes/.test(css) && !/animation:\s/.test(css) && !/transition:\s/.test(css));
 
 // Package + bundle contract, so a manifest/patch drift fails here instead of at install time.
 const root = join(here, '..');

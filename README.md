@@ -25,7 +25,7 @@
 | 待处理聚合 | 有 `pendingInteraction` 的会话进坞，按类型显示「等待审批 / 计划待审 / 等待回答」；待处理优先于运行中 |
 | 完成未读聚合 | `completionUnread === true`（主视图之外停了运行、结果还没看过）的会话进坞，行尾灰字「已完成」；打开该会话后官方清掉这个标记，行随之消失 |
 | 刷新不丢提醒 | 官方的 `completionUnread` 是浏览器内存状态，刷新页面就没了；坞把看到的「已完成未读」记进 localStorage，刷新后这行仍在，直到你打开该会话、它重新跑起来或从会话目录里消失 |
-| 固定会话 | 每行右侧有 pin 按钮；被固定的空闲会话仍留在坞里，行尾显示 muted「已固定」，不伪造运行/待处理/已完成，也不让坞头脉冲；会话重新活跃时按真实状态显示 |
+| 固定会话 | 每行右侧有 pin 按钮；被固定的空闲会话仍留在坞里，行尾显示 muted「已固定」，不伪造运行/待处理/已完成，也不让坞头状态点算作活跃；会话重新活跃时按真实状态显示 |
 | pin 持久化 | pin 只存在浏览器 `localStorage['running-sessions-float:pinned']`（会话 id 数组）；刷新后保留；会话从 ready 目录消失或变 blank 时自动清理 |
 | 工作区名开关 | 坞头计数右边有一个 28×16px 的滑动开关（轨道 + 圆点），不是标签芯片：开启后每行标题变成「工作区 · 会话名字」，工作区是 muted 前缀（`--dsw-alias-label-tertiary`）、会话名字仍是主色；开启时**整条轨道变蓝**（`--dsw-alias-state-business-primary`，不是会解析成中性墨色的 `brand-primary`），圆点滑到右端；关掉就恢复原样 |
 | 开关持久化 | 开关存 `localStorage['running-sessions-float:show-workspace']`，只写 `1`，关掉即删掉该键；刷新后保持 |
@@ -33,7 +33,7 @@
 | 计数徽标 | 坞头右侧显示当前行数 |
 | 折叠列表 | 坞头最右端有一个 16px 折叠按钮（CSS 画的箭头）：点一下收起整段会话列表，坞只剩坞头那一行（状态点 / 计数 / 工作区开关都还在）；再点一下展开，行集合、顺序、计数完全不变 |
 | 折叠持久化 | 折叠状态存 `localStorage['running-sessions-float:collapsed']`，只写 `1`，展开即删掉该键；刷新后保持 |
-| 头部状态点 | 只要还有会话在跑或在等你处理，绿点就脉冲；只剩「已完成」提醒时切成静止的 6px 成功色圆点，不再假装有任务在跑 |
+| 头部状态点 | 只要还有会话在跑或在等你处理，绿点保持 8px 实心（不闪动）；只剩「已完成」提醒时切成 6px 成功色小圆点，不再假装有任务在跑 |
 | 空态细行 | 无进行中会话时收成一行无边框细字，灰点静止，不显示计数 |
 | 中英双语 | 内置 zh / en 两套文案，跟随界面语言；locale 服务缺失时回落中文 |
 | 仅 Web 客户端 | `dsh.client.platform: web`；headless 等没有 Web 客户端的 profile 不加载它 |
@@ -168,7 +168,7 @@ dsh --profile web --dump-config | grep -A2 running-sessions-float
 1. 有进行中 / 待处理 / 刚跑完未读的会话时，坞头是「进行中」+ 计数徽标，下面一行一个会话：左边标题、右边状态。
 2. 行按会话的 `updatedAt` **从新到旧**排；刚发过消息的会话在最上面。
 3. **点一行**：主视图切到那个会话（不是开新页签）。悬停有提示「打开这个会话 — 标题」。
-4. 没有这样的会话时：坞收成一行无边框细字，文字「暂无进行中」，绿点变灰点、停止脉冲。
+4. 没有这样的会话时：坞收成一行无边框细字，文字「暂无进行中」，绿点变灰点（8px → 6px）。
 5. 行多了列表在坞内滚动（坞最高 `min(28vh, 200px)`，给下面的官方入口和设置行留位置）。
 
 ### 3. 确认它真的在工作
@@ -222,7 +222,7 @@ target: @dongasai/running-sessions-float
 
 逐块说明：
 
-- **坞头**：状态点 + 标题 + 右端的「计数 + 工作区开关 + 折叠按钮」，三个控件之间留 8px（计数是数字、开关是偏好、折叠是动作，4px 时折叠箭头看起来像开关的一部分）。只要还有会话在跑、有子智能体在跑或在等你处理，绿点就脉冲（1.8s 循环）；只剩「已完成」/「已固定」这类非 live 行时换成 6px 静止成功色圆点；空态灰点静止。右端整段用 `margin-left: auto` 推到最右，所以空态（没有计数）时开关也还贴在右边；标题是唯一的可伸缩元素，坞窄到放不下时它先省略，右侧的控制不会被挤出去。
+- **坞头**：状态点 + 标题 + 右端的「计数 + 工作区开关 + 折叠按钮」，三个控件之间留 8px（计数是数字、开关是偏好、折叠是动作，4px 时折叠箭头看起来像开关的一部分）。只要还有会话在跑、有子智能体在跑或在等你处理，绿点就是 8px 实心（**不做呼吸/闪动动画**，坞在底部常驻，静态即可读）；只剩「已完成」/「已固定」这类非 live 行时换成 6px 成功色小圆点；空态灰点。整个坞没有 `@keyframes`、没有 `animation`、也没有 `transition` —— 按钮悬停、开关拨动、箭头翻转都是瞬时完成。右端整段用 `margin-left: auto` 推到最右，所以空态（没有计数）时开关也还贴在右边；标题是唯一的可伸缩元素，坞窄到放不下时它先省略，右侧的控制不会被挤出去。
 - **折叠**：坞头最右端是一个 16px 的折叠按钮（箭头用 CSS 的 `::before` 画，没有 SVG）：点一下整段列表不再渲染，坞只剩坞头这一行，把高度还给底部动作区；状态点、计数、工作区开关都还在，所以「有没有在跑」照样一眼看得出。再点一下展开，行集合 / 顺序 / 状态 / 计数与折叠前完全一致 —— 折叠只是视图开关，不参与过滤。箭头在展开态朝上（「收起」语义），折叠后转 180° 朝下（「展开」语义），按钮的 `aria-expanded` 同步。折叠状态存 `localStorage['running-sessions-float:collapsed']`（只写 `1`，展开即删），刷新后保持；空态没有列表可收，所以不显示这个按钮。
 - **行**：整行是一个按钮。标题单行省略，状态文字不换行、右对齐；右侧有 pin 按钮，可把会话固定在坞里或取消固定。pin 图标两种颜色：未固定是次级文字色（灰），悬停时转主文字色，已固定转成功色（绿）并常显；未固定的按钮平时透明，悬停 / 聚焦或已固定时才出现。勾上坞头开关后，标题前面多一段 muted 的工作区名和「·」（形如 `ai 工作区 · 运行中的会话`）：工作区名最多占 45% 宽、超了省略，会话名字仍占剩下的伸缩空间 —— 两者都单行，不会把状态文字挤出行外。
 - **状态色**：运行中用 `--dsw-alias-state-success-primary`；待处理用 `--dsw-alias-state-warn-primary`；已完成用次级文字色 `--dsw-alias-label-tertiary`（它是提醒，不是告警，不抢眼）；pin 激活态也用 `--dsw-alias-state-success-primary`；工作区开关未开是次级文字色（灰）、开启是 `--dsw-alias-state-business-primary`（蓝）且描边跟着变蓝，`brand-primary` 在这套主题里解析成中性墨色、显不出「开启」的感觉，所以不用它；其余文字 / 边框 / 背景都走主题 token，明暗主题都跟随。
@@ -256,7 +256,7 @@ target: @dongasai/running-sessions-float
 - `completionUnread` 只从状态快照读，缺字段就当作「已读过」：列表快照里没有对应事实，猜一个会让坞凭空多出一行「已完成」。官方在主视图里停下运行时不会置这个标记，所以坞里出现的每一条「已完成」都是你没在当前视图里看过的。
 - **刷新为什么还留着**：官方把 `completionUnread` 存在浏览器内存里（`UiSession` 的一个 `Set`），页面一刷新就重建、这条事实没了 —— 官方侧栏的「已完成」同样会丢。坞因此在看到 `completionUnread` 时把会话 id 写进 localStorage（键 `running-sessions-float:unread`），刷新后按「已完成」显示。清除条件与官方语义对齐：会话成为主视图（也就是你打开它，`retainedBy.mainView > 0`）、重新开始运行、或从会话目录里消失（会话目录首次拉取完成后才判「消失」，避免加载中误删）。刷新后状态快照里的 `completionUnread === false` **不算**清除信号 —— 那只是「本页不知道」，不是「你看过了」。
 - 这份缓存只服务提醒，不参与运行状态判断：坞永远不会因为它而显示「运行中」，也不会覆盖两个官方 Hook 的任何事实；`localStorage` 不可用（隐私模式、配额满）时退化成「只在当前页有效」，其余行为不变。
-- **pin 为什么还留着**：pin 是用户在坞里主动钉住的本地意图，存进 localStorage（键 `running-sessions-float:pinned`，值为会话 id 数组）。被 pin 的空闲会话显示 muted「已固定」、`live: false`，不会让坞头脉冲；会话重新 running/pending/done 时按真实状态显示，pin 只表示「空闲时也留着」。`list.phase === 'ready'` 后，目录里已消失或 blank 的 pin id 会被清理。
+- **pin 为什么还留着**：pin 是用户在坞里主动钉住的本地意图，存进 localStorage（键 `running-sessions-float:pinned`，值为会话 id 数组）。被 pin 的空闲会话显示 muted「已固定」、`live: false`，不会让坞头状态点变成活跃的 8px；会话重新 running/pending/done 时按真实状态显示，pin 只表示「空闲时也留着」。`list.phase === 'ready'` 后，目录里已消失或 blank 的 pin id 会被清理。
 - `kind` 是各域自己定的字符串，插件只做**大小写无关的包含匹配**：
 
 | kind 实际值 | 坞里显示 |
@@ -285,7 +285,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 ├─ package.json                        # name / version / exports / files / dsh.bundle + dsh.client
 ├─ cordis.patch.yml                    # insert 一行插件入口
 ├─ index.js                            # Host 半边：export function apply() {}（8 行）
-├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（1187 行）
+├─ client.js                           # 浏览器半边：CSS + 组件 + sidebar.footer.action 注册（1188 行）
 ├─ locale/en.json                      # 插件页元数据（meta.title / meta.description）
 ├─ locale/zh.json                      # 同上，中文
 ├─ icon.svg                            # 插件图标
@@ -304,7 +304,7 @@ running-sessions-float/                 ← 仓库根 == 插件包（安装 targ
 | `package.json` | 32 | 包声明：`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 web 平台、启动即加载、依赖 session UI 包 |
 | `cordis.patch.yml` | 3 | `insert` 一行 `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | 8 | Host 半边，空 `apply()`；不提供服务、不注册工具、不挂路由 |
-| `client.js` | 1187 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
+| `client.js` | 1188 | 浏览器半边：样式、组件、locale 注册、`sidebar.footer.action` 注册 |
 | `locale/*.json` | 6 × 2 | 只给插件页的标题 / 描述；界面文案在 `client.js` 的 `DICTS` 里 |
 | `icon.svg` | 11 | 插件图标 |
 | `AGENTS.md` | — | 给 agent 的命令、硬约束与改动连带项 |
@@ -393,12 +393,12 @@ console.log(pkg.dsh.bundle.patch, pkg.dsh.client.inject);
 # 预期：@dongasai/running-sessions-float 0.8.0
 #       ./cordis.patch.yml [ '@deepseek-ai/dsh-client-ui-session' ]
 
-# 3) 组件行为 + 包契约（无 DOM，103 项）
+# 3) 组件行为 + 包契约（无 DOM，104 项）
 node test/smoke.mjs
-# 预期：103 行 PASS + ALL PASS
+# 预期：104 行 PASS + ALL PASS
 ```
 
-`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` / `useMemo` / `useCallback` 的最小 hook 运行时）渲染组件，覆盖 **95 项行为**：过滤（blank / subagent / 空闲）、排序、七种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成 / 已固定）、子智能体父子会话、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃脉冲 / 只剩非 live 时静止 / 空态灰点）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩非 live 时静止）、CSS 里没有 `position: fixed`、「已完成」配色只用主题 token、pin 两色（未固定灰 / 已固定绿）、挂载时把底部动作行改成可换行、卸载时还原、本地提醒缓存（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）、pin（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）、**「显示工作区名字」开关**（默认关、点一下写入 `localStorage`、前缀取 `useWorkspaces` 归属 / `cwd` basename / 自动默认名、无归属时留空、开关前后行集合与计数不变、空态仍可见、损坏值当关、缺 `useWorkspaces` 仍可用、开启态用 business-blue 而非 brand-primary）、**「收起列表」折叠**（按钮在坞头最右、默认展开且 `aria-expanded` 正确、折叠后不渲染行但保留状态点 / 计数 / 工作区开关、点一下写入 `localStorage`、刷新后保持、展开后行集合与顺序复原、空态不显示折叠按钮、损坏值当展开、窄栏没有折叠按钮、折叠 CSS 只用主题 token 且不写 `position: fixed`、箭头保留上/右两条边所以展开朝上折叠朝下）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。95 + 8 = 103，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
+`test/smoke.mjs` 用 Node 的 `vm` 加载 `client.js`，用 React 桩（含能跑 `useState` / `useEffect` / `useMemo` / `useCallback` 的最小 hook 运行时）渲染组件，覆盖 **96 项行为**：过滤（blank / subagent / 空闲）、排序、七种行状态（运行中 / 子智能体运行中 / 等待审批 / 计划待审 / 等待回答 / 已完成 / 已固定）、子智能体父子会话、计数徽标、点击转发（含「已完成」行、含**走 inject face 的包装函数**：注入的 `openSession` 必须真能经 `uiWorkspace` 跳转、`apply` 时不许缓存它、晚到的 `uiWorkspace` 仍可用、缺失时不抛异常）、头部状态点（活跃 8px / 只剩非 live 时 6px / 空态灰点 / 全表无 keyframes·animation·transition）、空态、locale 回落、无 `openSession` 时不抛异常、en 字典注册、窄栏圆点（有 / 无计数 / 只剩非 live 时静止）、CSS 里没有 `position: fixed`、「已完成」配色只用主题 token、pin 两色（未固定灰 / 已固定绿）、挂载时把底部动作行改成可换行、卸载时还原、本地提醒缓存（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）、pin（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）、**「显示工作区名字」开关**（默认关、点一下写入 `localStorage`、前缀取 `useWorkspaces` 归属 / `cwd` basename / 自动默认名、无归属时留空、开关前后行集合与计数不变、空态仍可见、损坏值当关、缺 `useWorkspaces` 仍可用、开启态用 business-blue 而非 brand-primary）、**「收起列表」折叠**（按钮在坞头最右、默认展开且 `aria-expanded` 正确、折叠后不渲染行但保留状态点 / 计数 / 工作区开关、点一下写入 `localStorage`、刷新后保持、展开后行集合与顺序复原、空态不显示折叠按钮、损坏值当展开、窄栏没有折叠按钮、折叠 CSS 只用主题 token 且不写 `position: fixed`、箭头保留上/右两条边所以展开朝上折叠朝下、全表没有 `@keyframes` / `animation:` / `transition:`）；另加 **8 项包契约**：client id 与包名一致、注册在 `sidebar.footer.action`、order 为负（排在官方动作之前）、patch 行指向本包、`files` 含运行文件、zh / en 字典键完全一致、源码里每个 `t('key')` 两本字典都有、client bundle 只 `require('react')`。96 + 8 = 104，与 `node test/smoke.mjs` 的 PASS 行数一致。样式与真实布局只能在浏览器看，见下一节。
 
 ### 只能在浏览器里看的（逐条打勾）
 
@@ -420,12 +420,12 @@ node test/smoke.mjs
 - [ ] 启动一个 subagent：它自己不出现在坞里；它所属的父会话出现一行「子智能体运行中」，官方侧栏同一父会话的转圈点也在。点这行能打开父会话；子代理停下后该行随之消失或按未读规则变「已完成」。
 - [ ] 行数很多时：列表在坞内滚动，坞不超过 200px / 28vh。
 - [ ] 坞下面「用量统计」「会话管理」这些原有入口都还在，且各占一行。
-- [ ] 在别的页签 / 主视图之外让一个会话跑完：坞里多出一行灰字「已完成」，头部绿点变成静止的小圆点（不再脉冲）。
+- [ ] 在别的页签 / 主视图之外让一个会话跑完：坞里多出一行灰字「已完成」，头部绿点缩成 6px 小圆点（不再变大）。
 - [ ] **刷新页面**：那行「已完成」还在（本地提醒缓存），头部仍是静止小圆点；再刷新一次也在。
 - [ ] 点那行「已完成」进去看，再回来：该行消失，计数 -1；再刷新也不会冒出来。
 - [ ] 任何一行（运行中 / 子智能体运行中 / 待处理 / 已完成）点下去都能切到对应会话 —— 各状态走的是同一个点击路径。
-- [ ] 窄栏（56px）时只剩「已完成」会话：圆片里仍是计数，圆点静止、不脉冲。
-- [ ] 点行尾 pin 按钮：空闲会话变成灰字「已固定」并留在坞里、pin 图标变绿，坞头不脉冲；再次点击取消固定后图标转灰，若它不满足其它保留条件则从坞里消失。
+- [ ] 窄栏（56px）时只剩「已完成」会话：圆片里仍是计数，圆点是 6px 小圆点。
+- [ ] 点行尾 pin 按钮：空闲会话变成灰字「已固定」并留在坞里、pin 图标变绿，坞头状态点不变大；再次点击取消固定后图标转灰，若它不满足其它保留条件则从坞里消失。
 - [ ] 刷新页面：被 pin 的空闲会话仍在；被 pin 的会话重新运行时显示真实运行状态，停止后恢复「已固定」（若无完成未读）。
 - [ ] 点坞头计数右边的滑动开关：轨道变**蓝色**（不是灰黑）、圆点滑到右端，每行标题前出现「工作区 · 」前缀，工作区名是灰字、会话名仍是主色；再点一下轨道回灰、圆点滑回左边、恢复纯标题，且行集合、顺序、计数都没变。
 - [ ] 开关开着时刷新页面：仍是开着（前缀还在，按钮仍是蓝色）；空态（没有进行中会话）时按钮也还在、还能点。

@@ -36,6 +36,7 @@
 | 2026-12-02 | **再次替换 README 预览截图**：换成「显示工作区名字」开关上线后的侧栏底部实拍（354×179）：坞头「进行中 1」+ 右侧已打开的蓝色滑动开关，下面一行「running-sessions-… · 增加显示工作区名开关 / 运行中」行尾带 pin 按钮，坞上方是工作区行「增加显示工作区名开关 / 4分钟」，下方是「用量统计」。README 图注与「相关文件」表同步；旧图（278×163，坞头「进行中 2」、两行且无开关）是 12-01 pin 版实拍。 |
 | 2026-12-02 | **发布 `0.7.0`**：把「开关改成 16px 滑动开关」这批（轨道 + 圆点、开启态整条轨道变蓝、圆点用 `--dsw-alias-switch-thumb`、删除 `TagIcon`）正式发版；`package.json` 版本 `0.6.0` → `0.7.0`，README 的三处 tag 描述（钉版本说明、克隆 + checkout、装法四条坑）与 `--dump-config` 预期输出同步到 `0.7` / `0.7.0`，打附注 tag `0.7`，推送 origin 的 main 与 tag。`0.6` 保留为「18px 圆角芯片样式」那一版。 |
 | 2026-12-07 | **坞头加「收起列表」折叠按钮**：用户要求「面板增加折叠功能,可以收起」。坞头最右端（计数与工作区开关之后）加一个 16px 图标按钮，箭头用 `::before` 画（只有上 / 右两条边的 6px 方块旋转 −45°；折叠态转 135°，展开朝上、折叠朝下——保留上 / 左两边会变成 ◀ / ▶，浏览器实测踩过），无 SVG、无子元素。点一下列表整段不渲染（`empty || collapsed ? null : h('ul'...)`），坞只剩坞头一行，`.rsf-dock.rsf-folded { max-height: none }`；状态点 / 计数 / 工作区开关全留，`aria-expanded` 同步。折叠状态存 `localStorage['running-sessions-float:collapsed']`（只写 `'1'`，展开即删），读不到 / 非 `'1'` 一律按展开；空态与 56px 窄栏都不渲染这个按钮。`rows` 的计算完全不变（纯视图）。DICTS 加 `collapse` / `expand`（en / zh 各 18 个 key）。`client.js` 1056 → 1187 行；smoke 92 → 103 项（11 条折叠断言：默认展开 / 折叠后不渲染行但坞头事实都在 / 点击持久化 / 刷新保持 / 展开复原 / 空态无按钮 / 损坏值当展开 / 窄栏无按钮 / CSS 只用 token 且不写 fixed / 箭头保留上·右两边所以朝上·朝下），并对「列表忽略折叠」「初值不读缓存」「不写缓存」「折叠时藏计数」「aria-expanded 写反」做了 5 次变异验证。用户随后反馈「间隔大一点」：坞头右端「计数 / 工作区开关 / 折叠按钮」的 `.rsf-head-end` gap 由 4px 改为 8px（4px 时箭头看着像开关的一部分），浏览器实测三个控件的实际间距均为 8px、坞宽 368px 下标题仍约 253px、无横向溢出；箭头方向另加 1 条断言（92 → 103 项里的「箭头保留上/右两条边」）。同步 README、IMPLEMENTATION、本文件、`.agents/index.json`。 |
+| 2026-12-09 | **去掉呼吸灯、减少特效**：用户要求「不要呼吸灯,减少特效」。坞头状态点不再跑 `@keyframes rsf-pulse` 呼吸动画，改为静态：活跃 = 8px 成功绿实心、只剩「已完成」/「已固定」这类非 live 行 = 6px 成功绿、空态 = 6px 灰点；类名仍叫 `rsf-pulse`（历史名，smoke 与文档都引用它），但 DOM 里没有任何动画。同时删掉全部 `transition`：`.rsf-pin` 的悬停变色、`.rsf-wstoggle` 的轨道变色与圆点位移、`.rsf-fold` 的悬停底色与箭头翻转都改成瞬时完成（功能不变，只是不再补间）。`client.js` 1187 → 1188 行；smoke 103 → 104 项，新增 1 条「坞里没有 `@keyframes` / `animation:` / `transition:`」的断言，并做变异验证（把 `animation: rsf-pulse 1.8s ease-in-out infinite` 加回去 → 1 项 FAIL）。同步 README、IMPLEMENTATION、本文件、`.agents/index.json`。 |
 
 ## 项目是什么
 
@@ -58,7 +59,7 @@
 | 目的 | 命令 |
 |---|---|
 | 语法自检（两半） | `node --check index.js && node --check client.js` |
-| 冒烟 + 包契约（103 项，先跑这个） | `node test/smoke.mjs` |
+| 冒烟 + 包契约（104 项，先跑这个） | `node test/smoke.mjs` |
 | 校验 manifest | `node -e 'const p=require("./package.json");console.log(p.name,p.version,p.dsh)'` |
 | 校验 patch | `python3 -c "import yaml;print(yaml.safe_load(open('cordis.patch.yml')))"` |
 | 装进 profile（宿主 shell） | `dsh plugin --profile web add "link:$(pwd)"`（在仓库根执行；也可 `dsh plugin --profile web add github:dongasai/running-sessions-float`） |
@@ -99,20 +100,20 @@ graph TD
 | 模块 | 路径 | 职责 | 入口 | 文档 |
 |---|---|---|---|---|
 | 插件包 | `.`（仓库根） | 可安装单元：Host 空、浏览器半边注册坞 | `index.js` / `client.js` | 本文件「对外接口」「数据模型」 |
-| 测试 | `test/` | 组件行为 + manifest / patch / 槽位 / 字典契约（103 项） | `test/smoke.mjs` | 本文件「验证规范」、README「怎么验证」 |
+| 测试 | `test/` | 组件行为 + manifest / patch / 槽位 / 字典契约（104 项） | `test/smoke.mjs` | 本文件「验证规范」、README「怎么验证」 |
 
 模块只有这两个：仓库根本身就是包，不再有「文档编排层 + 子包」两层。
 
 ## 文件地图
 
 ```text
-client.js        浏览器半边（1187 行）：DICTS / 四份本地缓存 / runningChildCount / workspaceNameOf / promoteFooterContainer / CSS / useTranslator / pendingLabel / PinIcon / RunningSessionsDock / apply
+client.js        浏览器半边（1188 行）：DICTS / 四份本地缓存 / runningChildCount / workspaceNameOf / promoteFooterContainer / CSS / useTranslator / pendingLabel / PinIcon / RunningSessionsDock / apply
 index.js         Host 半边：8 行，空 apply()
 cordis.patch.yml insert id=running-sessions-float → @dongasai/running-sessions-float
 package.json     dsh.bundle.patch + dsh.client { platform: web, immediately: true, inject: [session UI] }
 locale/*.json    只有 meta.title / meta.description（插件页）
 image/1.png      README 顶部的预览截图（文档资产，不进 npm files）
-test/smoke.mjs   vm + 最小 hook 运行时渲染 + 包契约，103 项
+test/smoke.mjs   vm + 最小 hook 运行时渲染 + 包契约，104 项
 .agents/index.json 扫描状态：模块清单 / 覆盖率 / 缺口 / 续扫入口
 README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 ```
@@ -142,7 +143,7 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
      记下来，让「已完成」行活过刷新；它永远不产生「运行中」「等待审批」。写入/读取见
      `writeRememberedUnread` / `readRememberedUnread`，清除规则见约束 4。
    - `running-sessions-float:pinned`：用户主动钉住的会话。被 pin 的空闲会话仍显示为 muted「已固定」，但
-     `live: false`，不伪造 running/pending/done，不让坞头脉冲。写入/读取见 `writeRememberedPinned` /
+     `live: false`，不伪造 running/pending/done，不让坞头状态点放大成活跃的 8px。写入/读取见 `writeRememberedPinned` /
      `readRememberedPinned`，清理规则见约束 4。
    - `running-sessions-float:show-workspace`：坞头「显示工作区名字」开关。只写 `'1'` 或删除该键，**只改行标签**
      （工作区名前缀），不改过滤、排序、状态归类，也不产生任何会话事实。读取只认字面量 `'1'`（其它值一律按关），
@@ -198,11 +199,11 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 - 未知 `pendingInteraction.kind` 落到「等待回答」—— 归类兜底，不是漏了某个分支。
 - 「已完成」只覆盖**主视图之外**的结束（官方在会话是主视图时清 `completionUnread`），而且只能靠打开会话清除 ——
   坞不做「全部已读」按钮，那要 Host 或官方接口，越过只读边界。只剩「已完成」/「已固定」这类非 live 行时坞头圆点静止（`rsf-settled`），
-  不再脉冲假装有任务在跑。
+  不再放大假装有任务在跑。
 - 「已完成」提醒活过刷新靠坞自己的 `localStorage` 缓存：官方 `completionUnread` 是浏览器内存里的 `Set`，
   页面重建即丢（官方侧栏同样丢），所以缓存是补救而不是第二份真相。代价：按浏览器存、不跟账号同步；
   在别的页签打开过该会话，本页那行不会自动消失。取舍见 IMPLEMENTATION「为什么在本地记完成未读」。
-- pin 是**坞内本地状态**，不是 DSH 全局 pin：只存在浏览器 `localStorage['running-sessions-float:pinned']`，只存会话 id。被 pin 的空闲会话显示 muted「已固定」、`live: false`，不会让坞头脉冲；会话重新 running/pending/done 时按真实状态显示，pin 只表示「空闲时也留着」。`list.phase === 'ready'` 后会清理目录里不存在或 blank 的 id。代价：不跨浏览器/设备同步，不影响官方侧栏。取舍见 IMPLEMENTATION「为什么 pin 是坞内本地状态」。
+- pin 是**坞内本地状态**，不是 DSH 全局 pin：只存在浏览器 `localStorage['running-sessions-float:pinned']`，只存会话 id。被 pin 的空闲会话显示 muted「已固定」、`live: false`，不会让坞头状态点变大；会话重新 running/pending/done 时按真实状态显示，pin 只表示「空闲时也留着」。`list.phase === 'ready'` 后会清理目录里不存在或 blank 的 id。代价：不跨浏览器/设备同步，不影响官方侧栏。取舍见 IMPLEMENTATION「为什么 pin 是坞内本地状态」。
 - 点击导航依赖**运行时才存在的** `uiWorkspace`：它在 `apply` 时通常还没挂，所以每次都现取；服务真缺席时点击是
   no-op（不报错）。取舍见 IMPLEMENTATION「服务注入的时机」。
 - 空态仍留一行无边框细字 —— 保留固定座位，避免整块消失。
@@ -215,7 +216,7 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 | `package.json` | `exports["."] = ./index.js`、`exports["./client"] = ./client.js`；`dsh.bundle.patch` 指 patch，`dsh.client` 声明 web + 启动即加载 + 依赖 session UI 包 |
 | `cordis.patch.yml` | `insert` 一行：id `running-sessions-float` → `@dongasai/running-sessions-float` |
 | `index.js` | Host 半边，导出空 `apply()`（8 行），只给 bundle 一个挂载入口 |
-| `client.js` | 浏览器半边（1187 行）：`DICTS` / 四份本地缓存 / `runningChildCount` / `workspaceNameOf` / `promoteFooterContainer` / `CSS` / `useTranslator` / `pendingLabel` / `PinIcon` / `RunningSessionsDock` / `apply` |
+| `client.js` | 浏览器半边（1188 行）：`DICTS` / 四份本地缓存 / `runningChildCount` / `workspaceNameOf` / `promoteFooterContainer` / `CSS` / `useTranslator` / `pendingLabel` / `PinIcon` / `RunningSessionsDock` / `apply` |
 
 加载路径：`dsh.client.immediately: true` → 启动即加载，不等面板打开；`inject` 里的
 `@deepseek-ai/dsh-client-ui-session` 先激活，`useSessions` / `useSessionStatus` 才在渲染前就位。
@@ -270,7 +271,7 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 4. `kind` 做小写包含匹配：含 `plan` → 计划待审，含 `approval` / `permission` → 等待审批，其余 → 等待回答；
 5. `completionUnread` 只从状态快照读，缺字段按 `false`（列表快照里没有这个事实）；`retainedBy` 只用来判「是不是主视图」（决定提醒要不要清），不参与别的判断。本地未读提醒写入 = 状态快照 `completionUnread === true`；清除 = 主视图 / 重新运行 / ready 后从目录消失；刷新后 `completionUnread === false` 不算清除信号。
 6. 本地 pin 是用户意图，不是会话事实：存 `running-sessions-float:pinned`（id 数组）；点 pin 按钮切换并持久化；`list.phase === 'ready'` 后清理目录里不存在或 blank 的 id；localStorage 不可用时退化为当前页有效。
-7. 坞头状态点看 `rows.some(row => row.live)`：有活跃行才脉冲，只剩「已完成」/「已固定」这类非 live 行时用 `rsf-settled`（静止 6px）。
+7. 坞头状态点看 `rows.some(row => row.live)`：有活跃行是 8px 成功绿实心（**没有任何动画**），只剩「已完成」/「已固定」这类非 live 行时用 `rsf-settled`（6px 成功绿）。
 8. 「收起列表」是**纯视图**开关：折叠时 `rows` 的 id / 顺序 / 状态 / 计数仍然照旧算，只是列表不渲染；展开后必须逐行一致。它存 `localStorage` 的 `'1'`，读不到 / 非 `'1'` 一律按展开（缓存坏了不能把行藏起来）；空态与 `wide === false` 时都不渲染折叠按钮。
 9. 「显示工作区名字」是**纯展示**开关：`workspace` 只在 `showWorkspace === true` 时由 `workspaceNameOf(useWorkspaces 快照, summary, defaultWorkspaceName)` 求得，没有工作区信息就留空串（不写「未知」）；开关打开前后 `rows` 的 id / 顺序 / 状态 / 计数必须完全一致。它存在 `localStorage` 的 `'1'`，读不到就是关。
 
@@ -281,12 +282,12 @@ README.md        怎么用；IMPLEMENTATION.md 为什么；本文件 给 agent
 ```bash
 node --check client.js
 node --check index.js
-node test/smoke.mjs   # 103 项，必须 ALL PASS
+node test/smoke.mjs   # 104 项，必须 ALL PASS
 ```
 
-`test/smoke.mjs` 用 `vm` 加载本包的 `client.js`、最小 hook 运行时（`useState` / `useEffect` / `useMemo` / `useCallback`；每次 `render()` 是一次页面加载）渲染，95 项行为断言 + 8 项包契约 = 103 项：
+`test/smoke.mjs` 用 `vm` 加载本包的 `client.js`、最小 hook 运行时（`useState` / `useEffect` / `useMemo` / `useCallback`；每次 `render()` 是一次页面加载）渲染，96 项行为断言 + 8 项包契约 = 104 项：
 
-- 行为：过滤 / 排序 / 状态（运行中、子智能体运行中、等待审批、计划待审、等待回答、已完成、已固定）/ 父子会话回归 / 计数 / 点击转发（含「已完成」行）/ **inject face 的 `openSession` 真能跳转、apply 时不缓存服务、晚到的 `uiWorkspace` 仍可用、缺失时不抛** / 坞头状态点（活跃脉冲 / 只剩非 live 时静止 / 空态）/ 空态 / locale 回落 / 无 openSession / en 字典注册 / 窄栏圆片与计数与静止点 / CSS 无 `position: fixed` / 「已完成」配色只用主题 token / pin 两色（未固定灰、已固定绿、按下不是 brand-primary） / 挂载时给底部动作行加 `flex-wrap: wrap`（锚点是该行唯一子元素时也生效）、卸载时还原 / **提醒缓存**（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）/ **pin**（空闲 pin 保留为 muted「已固定」且不脉冲、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）/ **折叠**（按钮在坞头最右、默认展开且 `aria-expanded` 正确、折叠后不渲染行但保留状态点 / 计数 / 工作区开关、点击写入 `localStorage`、刷新后保持、展开后行集合与顺序复原、空态与窄栏都没有折叠按钮、损坏值当展开、CSS 只用主题 token 且不写 `position: fixed`、箭头保留上/右两边所以展开朝上折叠朝下）。
+- 行为：过滤 / 排序 / 状态（运行中、子智能体运行中、等待审批、计划待审、等待回答、已完成、已固定）/ 父子会话回归 / 计数 / 点击转发（含「已完成」行）/ **inject face 的 `openSession` 真能跳转、apply 时不缓存服务、晚到的 `uiWorkspace` 仍可用、缺失时不抛** / 坞头状态点（活跃 8px / 只剩非 live 时 6px / 空态灰点 / 全表无 keyframes·animation·transition）/ 空态 / locale 回落 / 无 openSession / en 字典注册 / 窄栏圆片与计数与静止点 / CSS 无 `position: fixed` / 「已完成」配色只用主题 token / pin 两色（未固定灰、已固定绿、按下不是 brand-primary） / 挂载时给底部动作行加 `flex-wrap: wrap`（锚点是该行唯一子元素时也生效）、卸载时还原 / **提醒缓存**（写入 / 刷新后仍显示 / 主视图或重跑或目录消失时清除 / pending 目录不误删 / 损坏缓存退化）/ **pin**（空闲 pin 保留为 muted「已固定」且不让状态点变大、pin 按钮 aria-pressed/label、pin 活跃会话保持 live 状态、toggle pin/unpin 持久化、点击行仍打开会话、刷新后保留、ready 后清理消失/blank 的 pin、损坏 pin 缓存退化、窄栏计数包含 pinned 空闲会话）/ **折叠**（按钮在坞头最右、默认展开且 `aria-expanded` 正确、折叠后不渲染行但保留状态点 / 计数 / 工作区开关、点击写入 `localStorage`、刷新后保持、展开后行集合与顺序复原、空态与窄栏都没有折叠按钮、损坏值当展开、CSS 只用主题 token 且不写 `position: fixed`、箭头保留上/右两边所以展开朝上折叠朝下、全表无 `@keyframes` / `animation:` / `transition:`）。
 - 包契约：client id 与包名一致、注册在 `sidebar.footer.action`、`order < 0`、patch 行指向本包、`files` 含运行文件、zh/en 键集合相同、每个 `t()` 键两本都有、只 require react。
 
 命令行证明不了的部分（位置、遮挡、主题、悬停、语言切换、pin 按钮悬停显隐）照 README 的浏览器打勾清单人工核；

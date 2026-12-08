@@ -511,31 +511,30 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   gap: 8px;
   padding: 2px 4px;
 }
+/* The state dot is deliberately STATIC: no breathing / pulsing animation.
+   The dock lives in the footer where it is always visible, and fewer effects
+   were requested, so activity is told by the dot's size and colour only:
+   live = 8px success-green, settled (only finished / pinned rows) = 6px
+   success-green, idle = 6px idle-grey. The class keeps its rsf-pulse name
+   because the row assertions and docs refer to it, but nothing animates. */
 .rsf-pulse {
   flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--dsw-alias-state-success-primary);
-  animation: rsf-pulse 1.8s ease-in-out infinite;
 }
 .rsf-pulse.rsf-idle {
   width: 6px;
   height: 6px;
   background: var(--dsw-alias-state-idle-primary);
-  animation: none;
 }
-/* Finished-but-unread is a reminder, not activity: the dot stays the "done"
-   success color but stops breathing, so the header never claims a run is live.
-   It stays 6px so the header height does not jump when the last run ends. */
+/* Finished-but-unread is a reminder, not activity: success colour but smaller,
+   so it never reads as a live run. 6px keeps the header height from jumping
+   when the last run ends. */
 .rsf-pulse.rsf-settled {
   width: 6px;
   height: 6px;
-  animation: none;
-}
-@keyframes rsf-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(0.75); }
 }
 .rsf-title {
   flex: 1 1 auto;
@@ -664,7 +663,6 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   justify-content: center;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
 }
 .rsf-item:hover .rsf-pin,
 .rsf-item:focus-within .rsf-pin,
@@ -698,7 +696,6 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   background: var(--dsw-alias-interactive-bg-hover-solid);
   font: inherit;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
 }
 /* Off is a neutral track with a muted knob: readable as "there is something to
    switch" while staying quieter than the row status colors next to it. */
@@ -714,7 +711,6 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   border-radius: 999px;
   background: var(--dsw-alias-switch-thumb);
   box-shadow: 0 0 0 1px var(--dsw-alias-border-l2);
-  transition: transform 140ms ease;
 }
 .rsf-wstoggle:hover {
   background: var(--dsw-alias-interactive-bg-active);
@@ -760,7 +756,6 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   color: var(--dsw-alias-label-tertiary);
   font: inherit;
   cursor: pointer;
-  transition: color 120ms ease, background-color 120ms ease;
 }
 .rsf-fold:hover {
   background: var(--dsw-alias-bg-layer-2);
@@ -784,7 +779,6 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   border-bottom-color: transparent;
   border-left-color: transparent;
   transform: rotate(-45deg);
-  transition: transform 140ms ease;
 }
 /* Folded: the list is away, so the chevron points down (「展开」in this context)
    and the button keeps the primary colour to read as "there is something to

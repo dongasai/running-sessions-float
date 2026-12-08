@@ -112,7 +112,7 @@ if (!running && !childRunning && !pending && !done && !rememberedHere && !isPinn
 - 它的 `projectionsBySession[id].values.subagentCatalog` 里有一个子会话 `b7b8b072-…`，状态快照里这个子 id 的 `running` 为 `true`；
 - 官方工作区行（`dsh-client-ui-workspace` 的 `sessionNode`）正是用 `runningChildCount(list, parentId, statuses)` 算出 `runningSubagentCount > 0`，才在父行上画转圈点。
 
-坞照抄同一个算法：从 `subagentCatalog` 取子 id，优先读状态快照里子 id 的 `running`，缺字段再退回 `byId[子id].running`。这样父会话在坞里占一行「子智能体运行中」（`tone: 'live'`，头部绿点脉冲），子行仍被 `origin === 'subagent'` 过滤，一个任务不会裂成多行。官方工作区改这个投影的字段名时，坞要跟着改 `runningChildCount`。
+坞照抄同一个算法：从 `subagentCatalog` 取子 id，优先读状态快照里子 id 的 `running`，缺字段再退回 `byId[子id].running`。这样父会话在坞里占一行「子智能体运行中」（`tone: 'live'`，头部绿点变大），子行仍被 `origin === 'subagent'` 过滤，一个任务不会裂成多行。官方工作区改这个投影的字段名时，坞要跟着改 `runningChildCount`。
 
 `completionUnread` 只认状态快照：列表快照里没有这个事实，缺字段就按「已读过」处理，不猜。官方语义是「在主视图之外观察到一次停止」——`observeRunning` 把 `true → false` 记进 `completionUnread`，而 `reconcileStatus` 每隔一轮把 `retainedBy.mainView > 0` 的会话从这个集合里删掉，回到主视图 / 打开会话同样会清。所以坞里出现的「已完成」行一定是「你没当前看着它跑完」的那些。
 
@@ -150,7 +150,7 @@ pin 解决的是另一个问题：有些会话既不在跑、也没有未读完�
 
 - **只存 id**：`localStorage['running-sessions-float:pinned'] = ["<sessionId>", ...]`。不存标题/内容，不写 Host，不覆盖 Hook 事实。
 - **只影响可见性，不伪造状态**：被 pin 的空闲会话显示 muted「已固定」、`live: false`；会话 running/pending/completionUnread 时按真实状态显示，pin 只是「空闲时也留着」。
-- **不让坞头撒谎**：坞头脉冲看 `rows.some(row => row.live)`，pinned-idle 不是 live，所以不会脉冲。
+- **不让坞头撒谎**：状态点看 `rows.some(row => row.live)`，pinned-idle 不是 live，所以点不会放大成 8px。
 - **清理时机**：用户点 pin 按钮切换并立即持久化；`list.phase === 'ready'` 后，如果被 pin 的 id 已不在目录里或变成 blank，就清掉它。未 ready 时不清，避免首次加载误删。
 - **降级**：localStorage 不可用/损坏时读写吞异常，pin 退化为当前页有效；不抛、不产生幽灵行。
 
@@ -160,7 +160,7 @@ pin 解决的是另一个问题：有些会话既不在跑、也没有未读完�
 
 坞里的行本来就只显示会话标题。同一批会话里，标题经常撞名（都叫「继续」「梳理进度」），而侧栏其实靠工作区分组来区分它们 —— 坞没有分组，就能靠这个开关补回来。
 
-- **纯展示，不参与判定**：`rows` 的 id / 顺序 / 状态 / 计数 / 坞头脉冲都不受开关影响，它只决定渲染时是否多画一段 `工作区 · ` 前缀。所以它不是过滤开关，关掉不会丢行，打开不会多行。
+- **纯展示，不参与判定**：`rows` 的 id / 顺序 / 状态 / 计数 / 坞头状态点都不受开关影响，它只决定渲染时是否多画一段 `工作区 · ` 前缀。所以它不是过滤开关，关掉不会丢行，打开不会多行。
 - **数据只借官方快照**：归属关系读 `useWorkspaces` 的 `items[].sessionIds`，不自己扫目录、不猜路径。`useWorkspaces` 是 `sidebar.footer.action` 的标准 prop，官方组合里一定有；没有时用一个「空快照」的替身，开关照样能点，只是所有行都没有前缀。
 - **没有归属就不写假名字**：既不在任何工作区、也没有 `cwd` 时，行保持纯标题 —— 不写「未知」「默认」这类编造值，否则用户会以为那是个真实工作区。
 - **默认关闭**：开关是补充信息，不是默认视图。老用户的第一眼不该被前缀改变；偏好存 `localStorage['running-sessions-float:show-workspace']`，只认字面量 `'1'`，损坏值一律当关。
@@ -190,7 +190,7 @@ pin 解决的是另一个问题：有些会话既不在跑、也没有未读完�
 - **措辞抄官方**：官方会话行把 `completed` 显示成「已完成」（`status.completed`），坞用同一个词、同一层含义，避免用户在两处看到两种说法。
 - **优先级排在已固定之前**：待处理 > 运行中 > 子智能体运行中 > 已完成 > 已固定。一个刚跑完又被追问的会话应当先说「等待回答」，而不是「已完成」；被 pin 的会话如果有真实状态，真实状态优先。
 - **配色降级**：运行中是 success 绿、待处理是 warn 橙，已完成用次级文字色 `--dsw-alias-label-tertiary`，已固定也用 muted 次级色 —— 它们是提醒/意图，不是告警，不该抢走待处理的注意力。
-- **头部状态点跟着降级**：只要还有 running / pending / 子智能体运行中的行，坞头绿点继续脉冲；只剩「已完成」/「已固定」这类非 live 行时换成 6px 静止圆点（`rsf-settled`）。否则坞头还在脉冲，等于在撒谎。尺寸保持 6px 是为了切换时坞头高度不跳。
+- **头部状态点跟着降级**：只要还有 running / pending / 子智能体运行中的行，坞头绿点是 8px 实心；只剩「已完成」/「已固定」这类非 live 行时换成 6px 圆点（`rsf-settled`）。否则坞头还在放大，等于在撒谎。尺寸保持 6px 是为了切换时坞头高度不跳。
 - **固定座位不变**：全部清空后仍回落到「暂无进行中」细行，不新增空态分支。
 
 ## 排序
@@ -317,13 +317,13 @@ openSession: sessionId => {
 - 状态文案：等待审批 / 计划待审 / 等待回答 / 运行中 / 子智能体运行中 / 已完成 / 已固定；
 - 父子会话（2026-11-20 回归）：父会话有 running 的子会话时显示 live 的「子智能体运行中」行、点它打开父会话；子会话状态说已停 / 投影缺席 / blank 父会话时不列；子会话状态覆盖目录里过期的 `running` 标记；
 - 完成未读：只带 `completionUnread` 的会话进坞、排在其 `updatedAt` 位置、点它也能转发 id、行尾灰字配色只用主题 token；
-- 头部状态点：有 running / pending 时是 `rsf-pulse`，只剩非 live 行时是 `rsf-pulse rsf-settled`（含窄栏圆片）；
+- 头部状态点：有 running / pending 时是 `rsf-pulse`（8px 静态实心，类名沿用但不是动画），只剩非 live 行时是 `rsf-pulse rsf-settled`（6px，含窄栏圆片）；全表无 `@keyframes` / `animation:` / `transition:`；
 - 计数徽标、空态类名与文案、空态无计数；
 - 点击把 id 转发给 `openSession`；
 - **本地提醒缓存**（2026-10-30 刷新丢未读回归）：看到 `completionUnread` 即写入 `running-sessions-float:unread`；预置缓存后刷新仍渲染「已完成」；会话进主视图 / 重新运行 / 从 ready 目录里消失时清除；目录仍是 `pending` 时不误删；缓存损坏时退化为空态；
 - **折叠**：按钮只出现在坞头最右且只在有行 / 宽栏时出现；默认展开、`aria-expanded` 与状态一致；折叠后不渲染行但状态点 / 计数 / 工作区开关都在；点一下写入 `localStorage['running-sessions-float:collapsed'] = '1'`；展开即删键；展开后标题序列与折叠前完全一致；空态与窄栏都没有折叠按钮；损坏值当展开；折叠 CSS 只用主题 token、不写 `position: fixed`；箭头保留上 / 右两条边、旋转 −45° / 135°，所以展开朝上、折叠朝下；
 - **工作区名开关**：默认关；点一下写入 `localStorage['running-sessions-float:show-workspace'] = '1'`；开启后行前缀等于 `useWorkspaces` 里归属工作区的 `title`，不在任何工作区时退回 `cwd` 的 basename，两者都没有就留空；自动生成的 `default-workspace` 显示成本地化的默认名；开关前后 rows 的 id / 顺序 / 状态 / 计数完全一致；空态仍可见；损坏值当关；缺 `useWorkspaces` 时开关照常工作、只是没有前缀；开启态配色是 `--dsw-alias-state-business-primary` 而不是会解析成墨色的 `brand-primary`；
-- **pin**：空闲被 pin 的会话保留为 muted「已固定」且不脉冲坞头；pin 两色（未固定灰、已固定绿、按下不是 brand-primary）只走主题 token；pin 按钮 `aria-pressed`/label 正确；pin 住的活跃会话仍显示真实 live 状态；toggle pin/unpin 持久化；点击行仍打开会话；刷新后保留；`ready` 后清理消失/blank 的 pin；损坏 pin 缓存退化；窄栏计数包含 pinned 空闲会话；
+- **pin**：空闲被 pin 的会话保留为 muted「已固定」且不让坞头状态点变大；pin 两色（未固定灰、已固定绿、按下不是 brand-primary）只走主题 token；pin 按钮 `aria-pressed`/label 正确；pin 住的活跃会话仍显示真实 live 状态；toggle pin/unpin 持久化；点击行仍打开会话；刷新后保留；`ready` 后清理消失/blank 的 pin；损坏 pin 缓存退化；窄栏计数包含 pinned 空闲会话；
 - **注入面本身可用**：直接调用 `spec.inject().openSession`，验证它经 `uiWorkspace` 真能跳转、`apply` 时没有缓存服务、晚到的 `uiWorkspace` 补挂后仍然有效、服务缺失时不抛异常；
 - locale 回落、无 `openSession` 不抛、en 字典注册、窄栏圆片、CSS 无 `position: fixed`、底部动作行 `flex-wrap: wrap` 挂载/卸载。
 
