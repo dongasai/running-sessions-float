@@ -550,7 +550,11 @@ div:has(> [data-slot="sidebar.footer.action"] > .rsf-dock) {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  /* 8px: the count pill, the Workspace switch and the fold button are three
+     different kinds of control (number / preference / action), so they need
+     more air between them than the 4px they shipped with — at 4px the fold
+     chevron read as part of the switch. */
+  gap: 8px;
 }
 .rsf-count {
   min-width: 18px;
